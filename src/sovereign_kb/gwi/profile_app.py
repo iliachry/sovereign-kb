@@ -220,7 +220,9 @@ def evaluate_app_profile(
 
     # 4. Visual Craft, Token Architecture & Law L7 Regularity (V)
     all_css_files = [  # vendored third-party stylesheets are not authored UI (Law L7)
-        p for p in _iter_source_files(root, (".css",)) if not any(part in _VENDOR_DIRS for part in p.relative_to(root).parts)
+        p
+        for p in _iter_source_files(root, (".css",))
+        if not any(part in _VENDOR_DIRS for part in p.relative_to(root).parts)
     ]
     app_css_files = [p for p in all_css_files if not any(part in _non_ui_dirs for part in p.relative_to(root).parts)]
     css_files = app_css_files if app_css_files else all_css_files

@@ -1,4 +1,5 @@
 """Law L7 must judge authored UI only: vendored third-party CSS is excluded from UI discovery."""
+
 from pathlib import Path
 
 from sovereign_kb.gwi.lenses_laws import _discover_ui_files, audit_directory_regularity
