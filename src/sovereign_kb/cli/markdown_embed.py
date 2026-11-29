@@ -70,6 +70,7 @@ def parse_frontmatter(text: str) -> dict[str, Any]:
         "tags": "",
         "tags_list": [],
         "related": [],
+        "aliases": [],
         "has_frontmatter": False,
         "yaml_error": "",
     }
@@ -96,6 +97,8 @@ def parse_frontmatter(text: str) -> dict[str, Any]:
                 meta["related"].append(item)
             elif current_list_key == "tags":
                 meta["tags_list"].append(item)
+            elif current_list_key == "aliases":
+                meta["aliases"].append(item)
             continue
 
         if ":" in line and not line.startswith((" ", "\t")):
@@ -105,7 +108,7 @@ def parse_frontmatter(text: str) -> dict[str, Any]:
             current_list_key = None
             if not v or v.startswith("#"):
                 current_block_key = k
-                if k in ("related", "tags"):
+                if k in ("related", "tags", "aliases"):
                     current_list_key = k
                 continue
             current_block_key = None
@@ -121,6 +124,12 @@ def parse_frontmatter(text: str) -> dict[str, Any]:
             elif k == "related" and v.startswith("[") and v.endswith("]"):
                 items = [x.strip().strip('"').strip("'") for x in v[1:-1].split(",") if x.strip()]
                 meta["related"] = items
+            elif k == "aliases":
+                if v.startswith("[") and v.endswith("]"):
+                    items = [x.strip().strip('"').strip("'") for x in v[1:-1].split(",") if x.strip()]
+                    meta["aliases"] = items
+                elif v_clean:
+                    meta["aliases"] = [x.strip() for x in v_clean.split(",") if x.strip()]
             elif k in ("date", "last_modified", "modified"):
                 if not meta["updated"]:
                     meta["updated"] = v_clean

@@ -90,6 +90,22 @@ def hybrid_retrieve(
         hips_key_ranks, hips_key_scores = hips_retrieve(vault_dir, query, limit=hips_limit)
 
     fts_query, exact_identifiers = compile_fts_query(query)
+    ontology_matches: list[dict[str, Any]] = []
+    ontology_source_notes: set[str] = set()
+    if engine != "hips":
+        from sovereign_kb.ontology import resolve_query_terms
+
+        ontology_matches = resolve_query_terms(vault_dir, query, include_drafts=False)
+        if ontology_matches:
+            extra_terms: list[str] = []
+            for om in ontology_matches:
+                extra_terms.append(str(om.get("canonical", "")))
+                extra_terms.extend(str(a) for a in om.get("aliases", []))
+                ontology_source_notes.update(str(sn) for sn in om.get("source_notes", []))
+            expanded_input = " ".join([query, *extra_terms]).strip()
+            expanded_fts, _ = compile_fts_query(expanded_input)
+            if expanded_fts:
+                fts_query = expanded_fts
     fts_ranks: dict[int, int] = {}
     if engine != "hips" and fts_query:
         fts_cache_key = (fts_query, bm25_args, sorted_allowed_tuple)
@@ -329,6 +345,22 @@ def hybrid_retrieve(
             lead_cid = min(nb_chunks, key=lambda i: chunk_map[i]["start_line"])
             rrf_scores[lead_cid] = graph_neighbor_lead * parent_score
 
+    if engine != "hips" and ontology_source_notes:
+        for src_rp in ontology_source_notes:
+            if allowed_docs is not None and src_rp not in allowed_docs:
+                continue
+            src_cids = doc_to_cids.get(src_rp, ())
+            if not src_cids:
+                continue
+            any_src_scored = False
+            for cid in src_cids:
+                if cid in rrf_scores:
+                    rrf_scores[cid] += 0.015
+                    any_src_scored = True
+            if not any_src_scored:
+                lead_cid = min(src_cids, key=lambda i: chunk_map[i]["start_line"])
+                rrf_scores[lead_cid] = 0.015
+
     ranked_ids = sorted(rrf_scores.keys(), key=lambda i: rrf_scores[i], reverse=True)[:top_k]
     results = []
     for cid in ranked_ids:
@@ -413,12 +445,13 @@ def cmd_search(args) -> None:
         except Exception:
             pass
     if getattr(args, "json", False):
-        print(
-            json.dumps(
-                {"query": query, "engine": engine, "count": len(results), "results": results},
-                indent=2,
-            )
-        )
+        from sovereign_kb.ontology import resolve_query_terms
+
+        ont_matches = resolve_query_terms(vault_dir, query, include_drafts=False) if engine != "hips" else []
+        payload: dict[str, Any] = {"query": query, "engine": engine, "count": len(results), "results": results}
+        if ont_matches:
+            payload["ontology_matches"] = ont_matches
+        print(json.dumps(payload, indent=2))
         return
 
     if not results:
@@ -427,7 +460,13 @@ def cmd_search(args) -> None:
 
     explain = getattr(args, "explain", False)
     if explain:
+        from sovereign_kb.ontology import resolve_query_terms
+
+        ont_matches = resolve_query_terms(vault_dir, query, include_drafts=False) if engine != "hips" else []
         print(f"=== Hybrid Search Results for: '{query}' (engine={engine}) ===")
+        if ont_matches:
+            ont_lbl = ", ".join(f"{m['canonical']} [{m['matched_on']}]" for m in ont_matches)
+            print(f"Ontology: {ont_lbl}")
     else:
         match_lbl = "match" if len(results) == 1 else "matches"
         print(f"=== Search Results for: '{query}' ({len(results)} {match_lbl}) ===")

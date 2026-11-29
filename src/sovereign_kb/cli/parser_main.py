@@ -55,7 +55,7 @@ def build_parser(show_all_aliases: bool = False) -> argparse.ArgumentParser:
             "  Everyday Memory : init, capture, search, ask, sync, verify (doctor), dashboard (ui), status, me\n"
             "  Project & Gate  : scaffold (new), gwi (audit, goldwood)\n"
             "  Advanced & Ops  : rsi (evolve, tune, consolidate), usage (finops), sessions (chats, ps),\n"
-            "                    soar, jepa, train, hips, certify, skills, git-sync (pull, push)\n"
+            "                    ontology, soar, jepa, train, hips, certify, skills, git-sync (pull, push)\n"
         )
         if show_all_aliases
         else "Run 'skb --help-all' to also display project scaffolding, quality gates, and advanced tooling."
@@ -379,12 +379,14 @@ def build_parser(show_all_aliases: bool = False) -> argparse.ArgumentParser:
     from sovereign_kb.elenchus import register_elenchus_subparser
     from sovereign_kb.evr import register_evr_subparser
     from sovereign_kb.gwi import register_gwi_subparser
+    from sovereign_kb.ontology import register_ontology_subparser
     from sovereign_kb.sessions import register_sessions_subparser
     from sovereign_kb.soar import register_soar_subparser
     from sovereign_kb.video_playback import register_video_subparser
 
     register_gwi_subparser(sub, show_all_aliases=show_all_aliases)
     register_elenchus_subparser(sub, show_all_aliases=show_all_aliases)
+    register_ontology_subparser(sub, show_all_aliases=show_all_aliases)
     register_soar_subparser(sub, show_all_aliases=show_all_aliases)
     register_sessions_subparser(sub, show_all_aliases=show_all_aliases)
     register_chain_subparser(sub, show_all_aliases=show_all_aliases)
@@ -593,6 +595,10 @@ def main(argv: list[str] | None = None) -> None:
         from sovereign_kb.elenchus import cmd_elenchus
 
         cmd_elenchus(args)
+    elif args.cmd == "ontology":
+        from sovereign_kb.ontology import cmd_ontology
+
+        cmd_ontology(args)
     elif args.cmd == "soar":
         from sovereign_kb.soar import cmd_soar
 
