@@ -88,3 +88,12 @@ skb git-sync -m "docs: sync vault notes"
 skb pull
 skb push -m "docs: update notes"
 ```
+
+---
+
+## 5. Recursive Agent Harnessing (`skb harness`)
+
+`src/sovereign_kb/harness.py` adds a pure-stdlib, zero-weight-update agent harnessing loop:
+- **8-Component Manifest (`.kb/harness.json`)**: `system_prompt`, `guardrails`, `memory`, `tool_guidance`, `subagents`, `skills`, `scripts`, and `plugins` with `init`, `show`, `add`, and `retire`.
+- **Contrastive `Propose -> Probe -> Compose` (`.kb/harness_probes.json`)**: Generates general + domain candidate edits for an observed symptom, probes them via trace logs or live commands (`SKB_HARNESS_FILE`), and monotonically adopts only empirically improved edits.
+- **SHA-256 Experience Library (`.kb/harness_experience.jsonl`)**: Tamper-evident `(symptom -> patch -> contrast_score -> verdict)` ledger queried via `skb harness recall` and exported via `skb harness context`.

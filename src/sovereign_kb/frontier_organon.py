@@ -902,11 +902,21 @@ def compile_organon_prompts(
         if dg not in negative_guardrails:
             negative_guardrails.append(dg)
 
+    from sovereign_kb.harness import recall_experiences
+
+    adopted_harness = recall_experiences(vdir, "", adopted_only=True, limit=10)
+    for exp in adopted_harness[:3]:
+        if exp.get("component") in ("guardrails", "tool_guidance", "scripts"):
+            patch_text = str(exp.get("patch_summary") or "").strip()[:200]
+            if patch_text and patch_text not in negative_guardrails:
+                negative_guardrails.insert(0, patch_text)
+
     heldout_probes = load_swm_rsi_probes(vdir)
     exemplar_bonus = min(0.15, 0.03 * len(top_exemplars))
     guardrail_bonus = min(0.07, 0.02 * verified_guardrail_count)
     probe_bonus = min(0.03, 0.01 * len(heldout_probes))
-    j_prompt = round(min(1.0, 0.75 + exemplar_bonus + guardrail_bonus + probe_bonus), 4)
+    empirical_bonus = min(0.05, 0.01 * len(adopted_harness)) if adopted_harness else 0.0
+    j_prompt = round(min(1.0, 0.75 + exemplar_bonus + guardrail_bonus + probe_bonus + empirical_bonus), 4)
 
     # Enforce monotonic non-regression against existing compiled prompt artifact on disk
     if out_file.is_file():
@@ -926,6 +936,7 @@ def compile_organon_prompts(
         "optimizer": "organon-mipro-v1",
         "objective_j_prompt": j_prompt,
         "heldout_probes_evaluated": len(heldout_probes),
+        "empirical_harness_adoptions": len(adopted_harness),
         "monotonic_preserved": False,
         "stages": {
             "stage1_triage": {

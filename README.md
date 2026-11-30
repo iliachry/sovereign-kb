@@ -152,6 +152,7 @@ skb dashboard --export
 | Build privacy-filtered datasets, train 4 sovereign vault models & serve warm Critic/Embedder (`datasets`, `embedder`, `critic`, `nanolm`, `serve`, `audit`, `search`) | `skb train datasets --track retrieval` |
 | Show vault & index status | `skb status` |
 | Draft, certify, resolve, and export compact agent grounding context for vault terms (`skb ontology draft`, `skb ontology certify`, `skb ontology uncertify`, `skb ontology remove`, `skb ontology show`, `skb ontology resolve`, `skb ontology context`) | `skb ontology show` |
+| Manage 8-component agent harness, run contrastive Propose-Probe-Compose loops, recall SHA-256-chained experiences, and export compact context (`skb harness init`, `skb harness show`, `skb harness add`, `skb harness retire`, `skb harness propose`, `skb harness probe`, `skb harness compose`, `skb harness recall`, `skb harness verify`, `skb harness context`) | `skb harness show` |
 | Run Autonomous Human-Like Video Playback Audit (native `.mp4` stream to Bedrock Nova Pro + Triad keyframes) | `skb video audit artifacts/walkthrough_compressed.mp4` |
 | Run pre-seal cross-lineage adversarial challenge, independence calibration (`N_eff >= 1.80`), and human adjudication (`skb elenchus` / `organon elenchus`) | `skb elenchus run .` |
 | Run the Unified Sovereign Organon CLI (`organon status`, `organon showcase`, `organon task`, `organon elenchus`, `organon finish`, `organon sync-state`, `organon chain`, `organon evr`) | `organon status --all-nodes` |
