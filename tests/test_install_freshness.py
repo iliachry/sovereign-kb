@@ -10,6 +10,7 @@ from __future__ import annotations
 import functools
 import importlib
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -17,6 +18,7 @@ from pathlib import Path
 
 import pytest
 
+import sovereign_kb
 from sovereign_kb import install_check
 from sovereign_kb.install_check import FIX_COMMAND, banner_line, inspect_install
 
@@ -313,7 +315,7 @@ def test_version_reports_the_install_state(
     assert exc.value.code == 0
     captured = capsys.readouterr()
     lines = captured.out.splitlines()
-    assert lines[0] == "sovereign-kb 1.4.0"
+    assert lines[0] == f"sovereign-kb {sovereign_kb.__version__}"
     assert lines[1].startswith("install: STALE")
     assert str(checkout) in lines[1] and FIX_COMMAND in lines[1]
     assert "STALE INSTALL" not in captured.err  # said once, on stdout, not again as a banner
@@ -324,3 +326,11 @@ def test_version_reports_the_install_state(
     with pytest.raises(SystemExit):
         main(["--version"])
     assert capsys.readouterr().out.splitlines()[1] == f"install: editable install of {checkout}"
+
+
+def test_package_version_sync() -> None:
+    pyproject = (Path(__file__).resolve().parent.parent / "pyproject.toml").read_text(encoding="utf-8")
+    m = re.search(r'^version\s*=\s*"([^"]+)"', pyproject, re.MULTILINE)
+    assert m is not None, "version not found in pyproject.toml"
+    assert sovereign_kb.__version__ == m.group(1)
+    assert re.fullmatch(r"\d+\.\d+\.\d+", sovereign_kb.__version__)
