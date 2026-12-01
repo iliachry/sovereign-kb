@@ -23,7 +23,7 @@ class NeuroSymbolicBridge:
         self,
         endpoints: list[str] | None = None,
         model: str = "qwen3.6-35b-a3b",
-        timeout_sec: float = 1.5,
+        timeout_sec: float = 15.0,
         api_key: str | None = None,
     ) -> None:
         # The gx10 proxy on :8001 rejects requests without a bearer key.
@@ -67,10 +67,23 @@ class NeuroSymbolicBridge:
             (str(w.value) for w in kernel.wmes.values() if w.id == "S1" and w.attr == "name"),
             "water-jugs",
         )
+        w_attr_hint = ""
+        l_attr_hint = ""
+        if loser and winner["name"] == loser["name"]:
+            for k, w_val in winner["attributes"].items():
+                if k == "name":
+                    continue
+                l_val = loser["attributes"].get(k)
+                if l_val is not None and w_val != l_val and not str(w_val).startswith(("J", "B", "D", "O", "S")):
+                    w_attr_hint = f" ^{k} {w_val}"
+                    l_attr_hint = f" ^{k} {l_val}"
+                    break
+
         llm_prompt = (
-            f"Resolve tie impasse between {winner['name']} ({winner['attributes']}) "
-            f"and {loser['name'] if loser else 'none'} ({loser['attributes'] if loser else {}}). "
-            f"Goal hint: {goal_hint}"
+            f"Resolve tie impasse in problem-space {problem_name}: "
+            f"prefer operator (^name {winner['name']}{w_attr_hint}) "
+            f"over operator (^name {loser['name'] if loser else 'other'}{l_attr_hint}). "
+            f"Goal hint: {goal_hint or 'progress toward goal'}"
         )
         llm_rule = self._try_gx10_generate_rule(llm_prompt, problem_name)
         synthesized_rule = llm_rule if llm_rule is not None else heuristic_rule
@@ -241,14 +254,35 @@ class NeuroSymbolicBridge:
         if not self.endpoints:
             return None
         sys_msg = (
-            "You are a Soar Cognitive Architecture expert. Output ONLY a single valid Soar production "
-            "using `sp { ... }` syntax with `(state <s> ...)` on the LHS and `-->` before RHS actions."
+            "You are a Soar 9.6 Cognitive Architecture expert. Output ONLY a single valid Soar production "
+            "using `sp { ... }` syntax with `:i-support`, simple `(id ^attr val)` LHS conditions, and `-->` "
+            "before `(<s> ^operator <o1> > <o2>)` RHS actions. Do not use conjunctive `{ }`, disjunction "
+            "`<< >>`, comments, or markdown code fences."
+        )
+        one_shot_user = (
+            "Problem space: water-jugs\n"
+            "Requirement: Resolve tie impasse in problem-space water-jugs: prefer operator (^name pour-jug) "
+            "over operator (^name fill-jug).\n"
+            "Return only `sp { ... }`."
+        )
+        one_shot_assistant = (
+            "sp {water-jugs*neuro*prefer-pour\n"
+            '    "Prefer pour-jug over fill-jug"\n'
+            "    :i-support\n"
+            "    (state <s> ^name water-jugs ^operator <o1> + ^operator <o2> +)\n"
+            "    (<o1> ^name pour-jug)\n"
+            "    (<o2> ^name fill-jug)\n"
+            "-->\n"
+            "    (<s> ^operator <o1> > <o2>)\n"
+            "}"
         )
         payload = json.dumps(
             {
                 "model": self.model,
                 "messages": [
                     {"role": "system", "content": sys_msg},
+                    {"role": "user", "content": one_shot_user},
+                    {"role": "assistant", "content": one_shot_assistant},
                     {
                         "role": "user",
                         "content": f"Problem space: {problem_space}\nRequirement: {prompt}\nReturn only `sp {{ ... }}`.",
@@ -275,12 +309,14 @@ class NeuroSymbolicBridge:
                 with urllib.request.urlopen(req, timeout=self.timeout_sec) as resp:
                     data = json.loads(resp.read().decode("utf-8"))
                     content = data["choices"][0]["message"]["content"]
-                    if "sp {" in content and "-->" in content:
-                        start = content.index("sp {")
-                        end = content.rindex("}") + 1
-                        candidate = content[start:end]
-                        parse_soar(candidate)
-                        return candidate
+                    cleaned = content.replace("```soar", "").replace("```", "").strip()
+                    if "sp {" in cleaned and "-->" in cleaned:
+                        start = cleaned.index("sp {")
+                        end = cleaned.rindex("}") + 1
+                        candidate = cleaned[start:end]
+                        parsed = parse_soar(candidate)
+                        if parsed:
+                            return candidate
             except Exception:
                 continue
         return None
