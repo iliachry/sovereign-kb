@@ -1,3 +1,8 @@
+include:
+  - project: 'iliachry/sovereign-ops'
+    ref: 'main'
+    file: '/ci/devsecops/owasp-devsecops.yml'
+
 stages:
   - verify
 
