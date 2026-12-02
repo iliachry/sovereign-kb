@@ -201,6 +201,10 @@ def cmd_init(args) -> None:
     cmd_sync(sync_args)
 
 
+_FTS_PROBE_PREFIX_CHARS = 4096
+_FTS_PROBE_TOKEN_RE = re.compile(r"(?<![\w])(?!(?:AND|OR|NOT|NEAR)(?![\w]))[A-Za-z0-9]{3,}(?![\w])")
+
+
 def _verify_fts_index(conn: sqlite3.Connection) -> None:
     try:
         conn.execute("INSERT INTO chunks_fts(chunks_fts, rank) VALUES('integrity-check', 1)")
@@ -214,9 +218,18 @@ def _verify_fts_index(conn: sqlite3.Connection) -> None:
         d_cnt = int(conn.execute("SELECT COUNT(*) FROM chunks_fts_data").fetchone()[0])
         if d_cnt < 2:
             raise sqlite3.DatabaseError(f"chunks_fts_data has only {d_cnt} row(s) for {c_cnt} chunk(s)")
-        for cid, ctext in conn.execute("SELECT id, content FROM chunks").fetchall():
-            folded_probe = fold_accents(str(ctext or ""))
-            m_tok = re.search(r"(?<![\w])(?!(?:AND|OR|NOT|NEAR)(?![\w]))[A-Za-z0-9]{3,}(?![\w])", folded_probe)
+        # One probe token per chunk is enough, so read and fold only a prefix: folding whole chunks made a
+        # no-op sync scale with vault size. A token touching the cut may be truncated, so it is not trusted;
+        # those chunks (and ones with no token in the prefix) fall back to the full text.
+        probe_rows = conn.execute(
+            "SELECT id, substr(content, 1, ?), length(content) FROM chunks", (_FTS_PROBE_PREFIX_CHARS,)
+        ).fetchall()
+        for cid, cprefix, clen in probe_rows:
+            folded_probe = fold_accents(str(cprefix or ""))
+            m_tok = _FTS_PROBE_TOKEN_RE.search(folded_probe)
+            if int(clen or 0) > _FTS_PROBE_PREFIX_CHARS and (m_tok is None or m_tok.end() >= len(folded_probe)):
+                full_row = conn.execute("SELECT content FROM chunks WHERE id = ?", (int(cid),)).fetchone()
+                m_tok = _FTS_PROBE_TOKEN_RE.search(fold_accents(str((full_row[0] if full_row else "") or "")))
             if m_tok:
                 hit = conn.execute(
                     "SELECT rowid FROM chunks_fts WHERE chunks_fts MATCH ? AND rowid = ?",

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "sovereign-kb"
-version = "1.5.0"
+version = "1.5.1"
 description = "Searchable, local-first Markdown memory and quality gate for developers and AI coding agents (Python 3.10+ stdlib, SQLite FTS5, [[wikilink]] graph, zero runtime dependencies)."
 readme = "README.md"
 license = { text = "MIT" }

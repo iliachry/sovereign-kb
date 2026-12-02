@@ -2,7 +2,7 @@
 
 | ID | Domain / Subsystem | Feature Description | Source Files | Automated Test / Verification | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
-| **F-01** | Core Architecture & Packaging | Zero-dependency PEP 621 package (`v1.5.0`) exposing `sovereign-kb`, `skb`, `gwi`, `organon`, and `evr` CLI entrypoints | `pyproject.toml`, `src/sovereign_kb/cli/`, `src/sovereign_kb/gwi/`, `src/sovereign_kb/organon.py`, `src/sovereign_kb/evr/` | `./scripts/quality_gate.sh` | ✅ |
+| **F-01** | Core Architecture & Packaging | Zero-dependency PEP 621 package (`v1.5.1`) exposing `sovereign-kb`, `skb`, `gwi`, `organon`, and `evr` CLI entrypoints | `pyproject.toml`, `src/sovereign_kb/cli/`, `src/sovereign_kb/gwi/`, `src/sovereign_kb/organon.py`, `src/sovereign_kb/evr/` | `./scripts/quality_gate.sh` | ✅ |
 | **F-02** | OPSEC & Public Sanitization | Zero hardcoded private Tailscale/lab IPs, internal hostnames, or tokens in public codebase | `src/sovereign_kb/`, `README.md` | `tests/test_sovereign_kb.py::test_zero_private_ip_or_secret_leaks` | ✅ |
 | **F-03** | Unicode & FTS5 Compiler | Greek polytonic/monotonic & Latin accent folding (`fold_accents`) + compound identifier FTS5 compiler (`compile_fts_query`) | `src/sovereign_kb/cli/` | `tests/test_sovereign_kb.py::test_fold_accents_and_fts_query_compiler` | ✅ |
 | **F-04** | Markdown Parser & Chunker | Frontmatter parser, code-fence-aware `[[wikilink]]` extractor, and `H1 > H2 > H3` breadcrumb chunker | `src/sovereign_kb/cli/` | `tests/test_sovereign_kb.py::test_fence_aware_chunking_and_wikilinks` | ✅ |
