@@ -136,7 +136,7 @@ skb dashboard --export
 | :--- | :--- |
 | Initialize a new vault (5-file default, or `--full` for 28-file starter library) | `skb init ~/notes --save-default` |
 | Capture a timestamped note or decision into `04-episodic/` | `skb capture "Resolved CORS issue on /api/v1"` |
-| Search across notes (human output, `--json` for agents, `--explain` for scores, `--jepa` for 5th-channel latent fusion) | `skb search "CORS issue"` |
+| Search across notes (human output, `--json` for agents, `--explain` for scores) | `skb search "CORS issue"` |
 | Ask a synthesized question via local Ollama / OpenAI-compatible LLM | `skb ask "How do we handle CORS?"` |
 | Re-index modified Markdown files | `skb sync` |
 | Run the 6-Gate Vault Doctor (`--heal` to auto-fix frontmatter & orphans), after Gate 0 checks that an installed copy of `skb` matches its checkout | `skb verify` |
@@ -144,21 +144,9 @@ skb dashboard --export
 | Atomically pull, sync, verify, commit, and push vault changes to Git (`skb pull`, `skb git-sync`, `skb push`) | `skb push -m "docs: update notes"` |
 | Open the interactive `[[Wikilink]]` Knowledge Graph dashboard | `skb dashboard` |
 | Print your Tier-0 profile (`00-identity/README-me.md` + `01-now/now.md`) | `skb me` |
-| Print zero-context-tax Creative Mode Resumption Packet(s) (`all`, `math`, `compute`, `spatial`, `writing`) | `skb resume math` |
-| Build polyglot AST/SCIP symbol & call graph and slice $k$-hop dependency subgraphs | `skb code-graph . -q "compute_goldwood_index"` |
-| Run AST mutation kill-ratio probe, property-fuzz check (`GWI-SCI-06`) & formal proof verifier (`GWI-SCI-07`) | `skb falsify . --run-mutations` |
-| Audit 3D Gaussian Splatting (`.ply`, `.splat`, `.ksplat`, `.spz`) assets for WebXR/Quest 3 budgets | `skb splat .` |
-| Train and query the Unified Vault JEPA world model (`train`, `predict`, `plan`, `search`, `gaps`, `surprise`, `bench`, `hjepa`, `soar`, `heal`, `code`, `status`) | `skb jepa status` |
-| Build privacy-filtered datasets, train 4 sovereign vault models & serve warm Critic/Embedder (`datasets`, `embedder`, `critic`, `nanolm`, `serve`, `audit`, `search`) | `skb train datasets --track retrieval` |
 | Show vault & index status | `skb status` |
-| Draft, certify, resolve, and export compact agent grounding context for vault terms (`skb ontology draft`, `skb ontology certify`, `skb ontology uncertify`, `skb ontology remove`, `skb ontology show`, `skb ontology resolve`, `skb ontology context`) | `skb ontology show` |
-| Manage 8-component agent harness, run contrastive Propose-Probe-Compose loops, recall SHA-256-chained experiences, and export compact context (`skb harness init`, `skb harness show`, `skb harness add`, `skb harness retire`, `skb harness propose`, `skb harness probe`, `skb harness compose`, `skb harness recall`, `skb harness verify`, `skb harness context`) | `skb harness show` |
-| Run Autonomous Human-Like Video Playback Audit (native `.mp4` stream to Bedrock Nova Pro + Triad keyframes) | `skb video audit artifacts/walkthrough_compressed.mp4` |
-| Run pre-seal cross-lineage adversarial challenge, independence calibration (`N_eff >= 1.80`), and human adjudication (`skb elenchus` / `organon elenchus`) | `skb elenchus run .` |
-| Run the Unified Sovereign Organon CLI (`organon status`, `organon showcase`, `organon task`, `organon elenchus`, `organon finish`, `organon sync-state`, `organon chain`, `organon evr`) | `organon status --all-nodes` |
-| Run Pistis On-Chain Bilateral Negotiation, RFC 6962 Merkle Anchor, PhD Tokenomics & Software Aristocracy (`skb chain` / `organon chain`) | `organon chain full-suite` |
-| Pack, inspect, search, query via SQL, zero-copy `mmap` tensors, Merkle-verify, and seal GWI/Paper/Vault/Show/Twin `.evr` ("Everything" v1.0) capsules (`evr`, `skb evr`, `organon evr`, `evr seal-gwi --require-elenchus`, `evr seal-paper`, `evr pack-vault`, `evr pack-show`, `evr pack-twin`, `skb gwi audit --seal --require-elenchus`) | `evr bench` |
-| Generate a 0600 `.evr` signing key, register trusted signers, seal with `--key-file`, and require a registry-trusted signature (`evr keygen --name NAME [--out PATH] [--print-key]`, `evr trust add <keyfile> [--name]`, `evr trust list`, `evr trust remove <key_id>`, `evr verify --require-trusted`) | `evr keygen --name me` |
+
+Everything else (code graph, quality gate, `.evr` capsules, JEPA, training, ontology, agent harness, `organon`) is optional and listed in the [full CLI reference](docs/CLI.md).
 
 ---
 
@@ -188,7 +176,7 @@ organon audit .
 
 ## 🔬 Deep Technical Guides & Power-User Subsystems
 
-Beyond everyday note capture and search, `sovereign-kb` ships four advanced engineering subsystems documented in `docs/`:
+Beyond everyday note capture and search, `sovereign-kb` ships six optional engineering subsystems documented in `docs/` (all commands: [docs/CLI.md](docs/CLI.md)):
 
 1. **[Architecture: 4-Way Hybrid Retrieval & 6-Gate Vault Doctor](docs/ARCHITECTURE.md)**
    - How SQLite FTS5 BM25, optional [`hips`](https://github.com/jasonthird/high-performance-search-engine) Rust Block-Max WAND (`skb hips`), 768-d local Ollama embeddings, Reciprocal Rank Fusion (RRF), and 1-hop `[[Wikilink]]` graph propagation work together.
