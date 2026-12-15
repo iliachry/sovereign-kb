@@ -74,14 +74,45 @@ def validate_skill_frontmatter(path: Path | str) -> tuple[bool, str]:
         pass
 
     # Deterministic zero-dependency YAML frontmatter scanner
+    def _closes_quote(text: str, q: str) -> bool:
+        i = 0
+        n = len(text)
+        while i < n:
+            ch = text[i]
+            if q == "'":
+                if ch == "'":
+                    if i + 1 < n and text[i + 1] == "'":
+                        i += 2
+                        continue
+                    tail = text[i + 1 :].strip()
+                    return tail == "" or tail.startswith("#")
+            else:
+                if ch == "\\":
+                    i += 2
+                    continue
+                if ch == '"':
+                    tail = text[i + 1 :].strip()
+                    return tail == "" or tail.startswith("#")
+            i += 1
+        return False
+
     lines = fm_block.splitlines()
     in_block_scalar = False
     block_scalar_indent: int | None = None
+    in_quoted_scalar: str | None = None
+    quote_start_line = 0
+    quote_key = ""
+    in_plain_scalar = False
     has_name = False
     parent_can_have_children = False
 
     for idx, raw_line in enumerate(lines, 1):
         line = raw_line.rstrip()
+        if in_quoted_scalar is not None:
+            if _closes_quote(line, in_quoted_scalar):
+                in_quoted_scalar = None
+            continue
+
         if not line.strip() or line.strip().startswith("#"):
             continue
 
@@ -104,6 +135,7 @@ def validate_skill_frontmatter(path: Path | str) -> tuple[bool, str]:
                 block_scalar_indent = None
 
         if indent == 0:
+            in_plain_scalar = False
             if ":" not in stripped:
                 return False, f"Line {idx}: Expected 'key: value' mapping, got '{stripped}'"
             key, val = stripped.split(":", 1)
@@ -118,16 +150,27 @@ def validate_skill_frontmatter(path: Path | str) -> tuple[bool, str]:
                 continue
             if val.startswith('"') or val.startswith("'"):
                 q = val[0]
-                if not (val.endswith(q) and len(val) > 1 and not val.endswith("\\" + q)):
-                    return False, f"Line {idx}: Unclosed quote in value for '{key}'"
-            else:
+                if not _closes_quote(val[1:], q):
+                    in_quoted_scalar = q
+                    quote_start_line = idx
+                    quote_key = key
+                    parent_can_have_children = False
+            elif val != "":
                 if ": " in val:
                     return (
                         False,
                         f"Line {idx}: Unquoted value for '{key}' contains ': ' which breaks YAML mapping syntax",
                     )
+                in_plain_scalar = True
         else:
             if not in_block_scalar:
+                if in_plain_scalar:
+                    if ": " in stripped or stripped.endswith(":") or stripped.startswith("- "):
+                        return (
+                            False,
+                            f"Line {idx}: Indented mapping/text '{stripped}' is not allowed under a scalar property",
+                        )
+                    continue
                 if not parent_can_have_children:
                     return (
                         False,
@@ -139,6 +182,9 @@ def validate_skill_frontmatter(path: Path | str) -> tuple[bool, str]:
                     pass
                 else:
                     return False, f"Line {idx}: Unexpected indented text '{stripped}' outside block scalar"
+
+    if in_quoted_scalar is not None:
+        return False, f"Line {quote_start_line}: Unclosed quote in value for '{quote_key}'"
 
     if not has_name:
         return False, "Missing mandatory 'name' key in frontmatter"

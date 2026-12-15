@@ -1822,6 +1822,50 @@ def test_validate_skill_frontmatter(tmp_path: Path) -> None:
     assert "tab" in msg.lower() or "yaml parse error" in msg.lower()
 
 
+def test_validate_skill_frontmatter_multiline_zero_dep(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Verify Gate 6 zero-dependency scanner supports multi-line plain and quoted YAML scalars."""
+    import sys
+    from sovereign_kb.gwi import validate_skill_frontmatter
+
+    monkeypatch.setitem(sys.modules, "yaml", None)
+
+    def _check(name: str, fm: str) -> tuple[bool, str]:
+        p = tmp_path / name / "SKILL.md"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(f"---\n{fm}\n---\n\nBody\n", encoding="utf-8")
+        return validate_skill_frontmatter(p)
+
+    ok, msg = _check(
+        "plain-multiline",
+        "name: plain-multiline\ndescription: First line of scalar\n  second indented line\n  third indented line",
+    )
+    assert ok, msg
+
+    ok, msg = _check(
+        "single-quoted-multiline",
+        "name: single-quoted\ndescription: 'Line 1: has colon and ''escaped'' quote\n\n  Line 2\n  '\nlicense: Apache-2.0",
+    )
+    assert ok, msg
+
+    ok, msg = _check(
+        "double-quoted-multiline",
+        'name: double-quoted\ndescription: "Line 1 with \\"escaped\\" quote\n  Line 2: colon"\nlicense: MIT',
+    )
+    assert ok, msg
+
+    ok, msg = _check(
+        "unclosed-quote",
+        "name: unclosed\ndescription: 'Never closed\n  second line",
+    )
+    assert not ok and "unclosed quote" in msg.lower()
+
+    ok, msg = _check(
+        "unquoted-colon-continuation",
+        "name: bad-colon\ndescription: First line\n  key: breaks plain scalar",
+    )
+    assert not ok and "not allowed" in msg.lower()
+
+
 def test_onboarding_capture_search_verify_heal_tip_and_minimal_init(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
