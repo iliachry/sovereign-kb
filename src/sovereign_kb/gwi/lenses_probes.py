@@ -136,18 +136,26 @@ def detect_active_lenses(target: Path, profile: str = "auto") -> list[dict[str, 
                 matched_reasons.append(f"integrity=always(profile={chosen_profile})")
 
         dep_hits = sorted(pkg_deps.intersection(spec["trigger_deps"]))
-        if dep_hits and (chosen_profile != "paper" or "paper" in spec["applies_to_profiles"]):
+        if dep_hits and (chosen_profile not in ("paper", "kb") or chosen_profile in spec["applies_to_profiles"]):
             matched_reasons.append(f"deps={','.join(dep_hits[:3])}")
 
         suf_hits = sorted(present_suffixes.intersection(spec["trigger_suffixes"]))
-        if suf_hits and (chosen_profile != "paper" or "paper" in spec["applies_to_profiles"]):
+        if suf_hits and (chosen_profile not in ("paper", "kb") or chosen_profile in spec["applies_to_profiles"]):
             matched_reasons.append(f"files={','.join(suf_hits[:3])}")
 
-        if lens_id == "data-api-architect" and not matched_reasons:
+        if (
+            lens_id == "data-api-architect"
+            and not matched_reasons
+            and (chosen_profile not in ("paper", "kb") or chosen_profile in spec["applies_to_profiles"])
+        ):
             if (root / "supabase").is_dir() or list(root.glob("*openapi*.y*ml")) or list(root.glob("*openapi*.json")):
                 matched_reasons.append("schema=openapi/supabase")
 
-        if lens_id == "ai-ml-science" and not matched_reasons:
+        if (
+            lens_id == "ai-ml-science"
+            and not matched_reasons
+            and (chosen_profile not in ("paper", "kb") or chosen_profile in spec["applies_to_profiles"])
+        ):
             if (root / "sim" / "run_sim.py").is_file() or (root / "sim" / "verify_sim.py").is_file():
                 matched_reasons.append("sim=executable_sim")
 

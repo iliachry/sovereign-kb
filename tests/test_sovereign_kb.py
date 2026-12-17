@@ -3801,6 +3801,7 @@ def test_sync_vacuum_and_clean_subcommand(tmp_path: Path, capsys: pytest.Capture
 def test_indented_python_traceback_tildes_do_not_open_unclosed_fence(tmp_path: Path) -> None:
     """CommonMark 4+-space indented Python 3.11+ tilde underlines must not open a fence."""
     from sovereign_kb.cli.markdown_embed import extract_wikilinks
+    from sovereign_kb.gwi import evaluate_target
     from sovereign_kb.gwi.profile_kb import evaluate_kb_profile
 
     vault = tmp_path / "vault"
@@ -3863,3 +3864,11 @@ def test_indented_python_traceback_tildes_do_not_open_unclosed_fence(tmp_path: P
     report = evaluate_kb_profile(vault)
     blocker_ids = {b["id"] for b in report.get("blockers", [])}
     assert "GWI-KB-P01" not in blocker_ids
+
+    (vault / "archived_demo.srt").write_text(
+        "1\n00:00:00,150 --> 00:00:04,000\nArchived caption\n",
+        encoding="utf-8",
+    )
+    full_rep = evaluate_target(vault, profile="kb", strict_lenses=True)
+    lens_ids = {lens["id"] for lens in full_rep["craft_lenses"]["lenses"]}
+    assert "spatial-cinema" not in lens_ids
