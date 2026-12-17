@@ -334,3 +334,72 @@ def test_package_version_sync() -> None:
     assert m is not None, "version not found in pyproject.toml"
     assert sovereign_kb.__version__ == m.group(1)
     assert re.fullmatch(r"\d+\.\d+\.\d+", sovereign_kb.__version__)
+
+
+def _bare_remote_with_ahead_commit(tmp_path: Path) -> tuple[Path, Path]:
+    """Create a local bare remote and two clones; push one commit from clone2 so checkout is 1 behind."""
+    bare = tmp_path / "remote.git"
+    subprocess.run(["git", "init", "--bare", "-q", str(bare)], check=True)
+    checkout = _checkout(tmp_path)
+    _git(checkout, "remote", "add", "origin", str(bare))
+    _git(checkout, "push", "-qu", "origin", "main")
+
+    peer = tmp_path / "peer"
+    subprocess.run(["git", "clone", "-q", str(bare), str(peer)], check=True)
+    (peer / "src" / "sovereign_kb" / "gwi.py").write_text("THRESHOLD = 9.75\n", encoding="utf-8")
+    _git(peer, "add", "-A")
+    _git(peer, "commit", "-qm", "upstream advance")
+    _git(peer, "push", "-q", "origin", "main")
+    return checkout, bare
+
+
+def test_remote_behind_warns_in_gate_zero_when_fetched_remote_moves_ahead(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from sovereign_kb.cli import main
+
+    checkout, _ = _bare_remote_with_ahead_commit(tmp_path)
+    pkg, info, prefix = _install(tmp_path, checkout)
+    _use_layout(monkeypatch, pkg, info, prefix)
+    _git(checkout, "fetch", "-q", "origin")
+
+    monkeypatch.setenv("KB_NO_EMBED", "1")
+    vault = tmp_path / "vault"
+    main(["init", str(vault), "--no-embed"])
+    capsys.readouterr()
+
+    main(["--vault", str(vault), "verify", "--allow-lexical-only", "--json"])
+    res = json.loads(capsys.readouterr().out)
+    assert res["status"] == "PASS"
+    assert any(w["gate"] == GATE_0 and "behind" in w["issue"] and "skb upgrade" in w["issue"] for w in res["warnings"])
+
+
+def test_upgrade_fast_forwards_clean_checkout_reinstalls_and_skips_dirty_tree(tmp_path: Path) -> None:
+    checkout, _ = _bare_remote_with_ahead_commit(tmp_path)
+    pkg, info, prefix = _install(tmp_path, checkout)
+
+    # Dirty tree skips fast-forward safely
+    (checkout / "src" / "sovereign_kb" / "scratch.py").write_text("x = 1\n", encoding="utf-8")
+    dirty_rep = install_check.upgrade_from_checkout(pkg, dist_info=info, prefix=prefix, fetch=True)
+    assert dirty_rep["status"] == "dirty_checkout"
+    assert dirty_rep["upgraded"] is False
+
+    # Clean tree fast-forwards and triggers reinstall
+    (checkout / "src" / "sovereign_kb" / "scratch.py").unlink()
+    reinstalled: list[Path] = []
+
+    def _fake_reinstall(src: Path) -> tuple[int, str]:
+        reinstalled.append(src)
+        return 0, ""
+
+    up_rep = install_check.upgrade_from_checkout(
+        pkg,
+        dist_info=info,
+        prefix=prefix,
+        fetch=True,
+        reinstall_runner=_fake_reinstall,
+    )
+    assert up_rep["status"] == "upgraded"
+    assert up_rep["upgraded"] is True
+    assert reinstalled == [checkout]
+    assert "9.75" in (checkout / "src" / "sovereign_kb" / "gwi.py").read_text(encoding="utf-8")

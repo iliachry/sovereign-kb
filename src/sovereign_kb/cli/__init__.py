@@ -41,7 +41,16 @@ from .markdown_embed import (
     split_markdown_chunks,
     unit_vector_blob,
 )
-from .ops import _git_stash_count, cmd_certify, cmd_clean, cmd_git_sync, cmd_hips, cmd_rsi, pull_rebase_autostash
+from .ops import (
+    _git_stash_count,
+    cmd_certify,
+    cmd_clean,
+    cmd_git_sync,
+    cmd_hips,
+    cmd_rsi,
+    cmd_upgrade,
+    pull_rebase_autostash,
+)
 from .parser_main import (
     _normalize_cli_aliases,
     build_parser,
@@ -142,6 +151,7 @@ __all__ = [
     "cmd_falsify",
     "cmd_git_sync",
     "cmd_hips",
+    "cmd_upgrade",
     "cmd_init",
     "cmd_me",
     "cmd_resume",

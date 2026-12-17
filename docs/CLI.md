@@ -26,5 +26,6 @@ The everyday memory commands (`skb init`, `skb capture`, `skb search`, `skb ask`
 ## Vault Hygiene, Compaction & Hot-Index Exclusion
 
 - **Clean local caches & compact SQLite (`skb clean`)**: `skb clean [--dry-run] [--json]` removes untracked `__pycache__`, `*.pyc`, `.pytest_cache`, `.ruff_cache`, `.DS_Store`, and stale `.kb/hips-*.tmp.*`/`.old.*` artifacts, runs `PRAGMA wal_checkpoint(TRUNCATE)` + `VACUUM` on `.kb/index.db`, and reports large untracked media or worktree advisories without deleting user files.
+- **Upgrade local checkout & tool install (`skb upgrade`)**: `skb upgrade [--check] [--dry-run] [--no-fetch] [--json]` fetches `gitlab`/`origin`, fast-forwards clean checkouts, and reinstalls the `uv tool` copy when behind or stale.
 - **Explicit compaction (`skb sync --vacuum`)**: Forces WAL checkpoint + `VACUUM` after indexing (auto-compaction also runs whenever freelist pages exceed `4 MiB` and `10%` of `.kb/index.db`).
 - **Hot-index exclusion (`exclude_index_globs` & `index: false`)**: Add `"exclude_index_globs": ["archive/**"]` to `.kb/vault_config.json` (or `index: false` in a note's YAML frontmatter) to keep notes in `documents`/`links` for Gate 1–3 verification while excluding their chunks from FTS5, vectors, and HIPS.

@@ -11,7 +11,7 @@ from typing import Any
 
 from .. import install_check
 from .config_db import resolve_vault_dir
-from .ops import cmd_certify, cmd_clean, cmd_git_sync, cmd_hips, cmd_rsi
+from .ops import cmd_certify, cmd_clean, cmd_git_sync, cmd_hips, cmd_rsi, cmd_upgrade
 from .retrieval_notes import cmd_ask, cmd_capture, cmd_me, cmd_resume, cmd_search, cmd_status
 from .scaffold import ARCHETYPES, GWI_LENS_SKILL_ROUTING, cmd_scaffold
 from .skills import cmd_skills
@@ -114,6 +114,15 @@ def build_parser(show_all_aliases: bool = False) -> argparse.ArgumentParser:
     )
     p_clean.add_argument("--dry-run", action="store_true", help="Preview cleanable artifacts without deleting")
     p_clean.add_argument("--json", action="store_true", help="Output machine-readable JSON clean report")
+
+    p_upg = sub.add_parser(
+        "upgrade",
+        help="Fetch latest sovereign-kb commits and reinstall the uv tool copy when behind or stale",
+    )
+    p_upg.add_argument("--check", action="store_true", help="Check if an upgrade is available without modifying")
+    p_upg.add_argument("--dry-run", action="store_true", help="Preview upgrade action without modifying")
+    p_upg.add_argument("--no-fetch", action="store_true", help="Skip git fetch before checking local checkout")
+    p_upg.add_argument("--json", action="store_true", help="Output machine-readable JSON report")
 
     p_search = sub.add_parser("search", help="Search across your Markdown vault (BM25 + HIPS WAND + Vector + Graph)")
     p_search.add_argument("query", nargs="+", help="Search query")
@@ -573,6 +582,8 @@ def main(argv: list[str] | None = None) -> None:
         cmd_sync(args)
     elif args.cmd == "clean":
         cmd_clean(args)
+    elif args.cmd == "upgrade":
+        cmd_upgrade(args)
     elif args.cmd == "search":
         cmd_search(args)
     elif args.cmd == "hips":

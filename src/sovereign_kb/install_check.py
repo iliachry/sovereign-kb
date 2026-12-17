@@ -362,6 +362,68 @@ def warn_if_stale(stream: TextIO | None = None) -> None:
         print(line, file=stream if stream is not None else sys.stderr)
 
 
+def remote_behind(checkout: Path, *, fetch: bool = False, timeout_s: float = GIT_TIMEOUT_S) -> dict[str, Any] | None:
+    """Return ``{"remote_ref", "ahead", "behind", "head", "remote_sha"}`` if checkout is behind a remote branch."""
+    if not (checkout / ".git").exists():
+        return None
+    branch = _git(checkout, "symbolic-ref", "--quiet", "--short", "HEAD")
+    if not branch:
+        return None
+
+    if fetch:
+        remotes_raw = _git(checkout, "remote") or ""
+        remotes = [r.strip() for r in remotes_raw.splitlines() if r.strip()]
+        for rem in ("gitlab", "origin"):
+            if rem in remotes:
+                try:
+                    subprocess.run(
+                        ["git", "-C", str(checkout), "fetch", "--quiet", rem],
+                        capture_output=True,
+                        text=True,
+                        timeout=max(timeout_s, 15.0),
+                        check=False,
+                    )
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
+
+    candidates: list[str] = []
+    upstream = _git(checkout, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
+    if upstream:
+        candidates.append(upstream)
+    for fallback in (f"gitlab/{branch}", f"origin/{branch}", "gitlab/main", "origin/main"):
+        if fallback not in candidates:
+            candidates.append(fallback)
+
+    best: dict[str, Any] | None = None
+    for ref in candidates:
+        remote_sha = _git(checkout, "rev-parse", "--verify", "--quiet", ref)
+        if not remote_sha:
+            continue
+        counts = _git(checkout, "rev-list", "--left-right", "--count", f"HEAD...{ref}")
+        if not counts:
+            continue
+        parts = counts.split()
+        if len(parts) != 2:
+            continue
+        try:
+            ahead, behind = int(parts[0]), int(parts[1])
+        except ValueError:
+            continue
+        if behind <= 0:
+            continue
+        head_sha = _git(checkout, "rev-parse", "--verify", "--quiet", "HEAD") or ""
+        cand = {
+            "remote_ref": ref,
+            "ahead": ahead,
+            "behind": behind,
+            "head": head_sha,
+            "remote_sha": remote_sha,
+        }
+        if best is None or (cand["ahead"] == 0 and best["ahead"] > 0) or cand["behind"] > best["behind"]:
+            best = cand
+    return best
+
+
 def verify_gate() -> tuple[dict[str, Any], list[dict[str, str]], list[dict[str, str]]]:
     """Gate 0 of `skb verify`: (report, violations, warnings). Only a stale copy fails the gate."""
     try:
@@ -373,7 +435,138 @@ def verify_gate() -> tuple[dict[str, Any], list[dict[str, str]], list[dict[str, 
         return report, [entry], []
     if report["status"] in (UNCOMMITTED, UNVERIFIABLE):
         return report, [], [entry]
+    if report["status"] == FRESH and report.get("source"):
+        rb = remote_behind(Path(report["source"]), fetch=False)
+        if rb and rb["behind"] > 0:
+            return (
+                report,
+                [],
+                [
+                    {
+                        "gate": GATE,
+                        "file": report["source"],
+                        "issue": f"checkout {report['source']} is {rb['behind']} commit(s) behind {rb['remote_ref']}; run: skb upgrade",
+                    }
+                ],
+            )
     return report, [], []
+
+
+def upgrade_from_checkout(
+    package_dir: Path | None = None,
+    *,
+    dist_info: Path | None = None,
+    prefix: Path | None = None,
+    check_only: bool = False,
+    dry_run: bool = False,
+    fetch: bool = True,
+    reinstall_runner: Any = None,
+) -> dict[str, Any]:
+    """Fetch remote commits into the local checkout (when clean) and reinstall the ``uv tool`` copy if stale."""
+    rep = inspect_install(package_dir, dist_info=dist_info, prefix=prefix)
+    source = Path(rep["source"]) if rep.get("source") else None
+    if source is None:
+        default_checkout = Path.home() / "Projects" / "sovereign-kb"
+        if (default_checkout / ".git").exists():
+            source = default_checkout
+    if source is None or not (source / ".git").exists():
+        return {"status": "no_local_checkout", "install": rep, "upgraded": False}
+
+    try:
+        st = subprocess.run(
+            ["git", "-C", str(source), "status", "--porcelain"],
+            capture_output=True,
+            text=True,
+            timeout=GIT_TIMEOUT_S,
+            check=False,
+        )
+        dirty = bool((st.stdout or "").strip())
+    except (OSError, subprocess.TimeoutExpired):
+        dirty = False
+
+    rb = remote_behind(source, fetch=fetch)
+    rep = inspect_install(package_dir, dist_info=dist_info, prefix=prefix)
+    needs_pull = bool(rb and rb["behind"] > 0 and rb["ahead"] == 0)
+    needs_reinstall = rep["status"] == STALE
+
+    if check_only or dry_run:
+        status = (
+            "dirty_checkout"
+            if (needs_pull and dirty)
+            else ("update_available" if (needs_pull or needs_reinstall) else "up_to_date")
+        )
+        return {
+            "status": status,
+            "source": str(source),
+            "dirty": dirty,
+            "remote_behind": rb,
+            "install_status": rep["status"],
+            "upgraded": False,
+        }
+
+    if needs_pull and rb is not None:
+        if dirty:
+            return {
+                "status": "dirty_checkout",
+                "source": str(source),
+                "dirty": True,
+                "remote_behind": rb,
+                "install_status": rep["status"],
+                "upgraded": False,
+                "message": "checkout has uncommitted changes; skipping git fast-forward",
+            }
+        try:
+            mg = subprocess.run(
+                ["git", "-C", str(source), "merge", "--ff-only", str(rb["remote_ref"])],
+                capture_output=True,
+                text=True,
+                timeout=30.0,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            return {"status": "pull_failed", "source": str(source), "error": str(exc), "upgraded": False}
+        if mg.returncode != 0:
+            return {
+                "status": "pull_failed",
+                "source": str(source),
+                "error": (mg.stderr or mg.stdout or "").strip(),
+                "upgraded": False,
+            }
+        rep = inspect_install(package_dir, dist_info=dist_info, prefix=prefix)
+        needs_reinstall = rep["status"] != EDITABLE
+
+    if needs_reinstall:
+        try:
+            if reinstall_runner is not None:
+                rc, err = reinstall_runner(source)
+            else:
+                proc = subprocess.run(
+                    ["uv", "tool", "install", "--force", str(source)],
+                    capture_output=True,
+                    text=True,
+                    timeout=120.0,
+                    check=False,
+                )
+                rc, err = proc.returncode, (proc.stderr or proc.stdout or "").strip()
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            return {"status": "reinstall_failed", "source": str(source), "error": str(exc), "upgraded": False}
+        if rc != 0:
+            return {"status": "reinstall_failed", "source": str(source), "error": err, "upgraded": False}
+        return {
+            "status": "upgraded",
+            "source": str(source),
+            "pulled_from": rb["remote_ref"] if needs_pull and rb else None,
+            "upgraded": True,
+        }
+
+    return {
+        "status": "up_to_date",
+        "source": str(source),
+        "dirty": dirty,
+        "remote_behind": rb,
+        "install_status": rep["status"],
+        "upgraded": False,
+    }
 
 
 def gate_summary(report: dict[str, Any]) -> str:

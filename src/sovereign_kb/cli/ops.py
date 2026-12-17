@@ -704,3 +704,35 @@ def cmd_clean(args) -> None:
         print(f"  Total Reclaimed    : {total_reclaimed / 1048576:.2f} MiB")
         for adv in advisories:
             print(f"  [advisory] {adv}")
+
+
+def cmd_upgrade(args) -> None:
+    """Fetch upstream sovereign-kb commits (when clean) and reinstall the ``uv tool`` copy if stale."""
+    from .. import install_check
+
+    rep = install_check.upgrade_from_checkout(
+        check_only=bool(getattr(args, "check", False)),
+        dry_run=bool(getattr(args, "dry_run", False)),
+        fetch=not bool(getattr(args, "no_fetch", False)),
+    )
+    if getattr(args, "json", False):
+        print(json.dumps(rep, indent=2))
+    else:
+        st = rep.get("status", "unknown")
+        if st == "upgraded":
+            via = f" (fast-forwarded {rep['pulled_from']})" if rep.get("pulled_from") else ""
+            print(f"[skb upgrade] Upgraded installed copy from {rep.get('source')}{via}.")
+        elif st == "update_available":
+            rb = rep.get("remote_behind") or {}
+            behind = (
+                f"{rb['behind']} commit(s) behind {rb['remote_ref']}" if rb else f"install={rep.get('install_status')}"
+            )
+            print(f"[skb upgrade] Update available for {rep.get('source')} ({behind}); run `skb upgrade`.")
+        elif st == "dirty_checkout":
+            print(f"[skb upgrade] {rep.get('message') or 'Checkout has uncommitted edits; skipped fast-forward.'}")
+        elif st in ("pull_failed", "reinstall_failed"):
+            print(f"[skb upgrade] Failed ({st}): {rep.get('error', '')}", file=sys.stderr)
+        else:
+            print(f"[skb upgrade] {st}: {rep.get('source') or rep.get('install', {}).get('message', '')}")
+    if rep.get("status") in ("pull_failed", "reinstall_failed"):
+        sys.exit(1)
