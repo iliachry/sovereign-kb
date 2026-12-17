@@ -596,7 +596,7 @@ wheels = [
 
 [[package]]
 name = "sovereign-kb"
-version = "1.5.1"
+version = "1.5.2"
 source = { editable = "." }
 
 [package.optional-dependencies]

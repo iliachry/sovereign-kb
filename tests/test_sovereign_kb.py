@@ -1825,6 +1825,7 @@ def test_validate_skill_frontmatter(tmp_path: Path) -> None:
 def test_validate_skill_frontmatter_multiline_zero_dep(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Verify Gate 6 zero-dependency scanner supports multi-line plain and quoted YAML scalars."""
     import sys
+
     from sovereign_kb.gwi import validate_skill_frontmatter
 
     monkeypatch.setitem(sys.modules, "yaml", None)
@@ -3701,3 +3702,97 @@ def test_hybrid_retrieve_corpus_and_embedding_cache_equivalence_and_invalidation
     main(["--vault", str(vault), "sync", "--no-embed"])
     capsys.readouterr()
     assert hips_calls == 2, f"Expected second no-op sync to retry failed HIPS rebuild, got {hips_calls} call(s)"
+
+
+def test_exclude_index_globs_and_frontmatter_index_false(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """Excluded notes stay in documents/links for verify but purge chunks from FTS5/HIPS."""
+    import sqlite3
+
+    vault = tmp_path / "excl-vault"
+    main(["init", str(vault), "--no-embed"])
+    capsys.readouterr()
+
+    arch_dir = vault / "archive"
+    arch_dir.mkdir(parents=True, exist_ok=True)
+    arch_note = arch_dir / "cold.md"
+    arch_note.write_text(
+        "---\ntitle: Cold Dump\ntype: note\nupdated: 2026-12-17\ntags: [cold]\n---\n\n"
+        "# Cold\nBack to [[INDEX]]. UniqueTokenColdDump.\n",
+        encoding="utf-8",
+    )
+    fm_note = vault / "optout.md"
+    fm_note.write_text(
+        "---\ntitle: Opt Out\ntype: note\nupdated: 2026-12-17\ntags: [optout]\nindex: false\n---\n\n"
+        "# OptOut\nBack to [[INDEX]]. UniqueTokenOptOut.\n",
+        encoding="utf-8",
+    )
+    idx = vault / "INDEX.md"
+    idx.write_text(
+        idx.read_text(encoding="utf-8") + "\n- [[archive/cold]]\n- [[optout]]\n",
+        encoding="utf-8",
+    )
+
+    # First sync indexes archive/cold.md; optout.md is already excluded by frontmatter
+    main(["--vault", str(vault), "sync", "--no-embed"])
+    capsys.readouterr()
+    with sqlite3.connect(vault / ".kb" / "index.db") as conn:
+        assert conn.execute("SELECT COUNT(*) FROM chunks WHERE rel_path = 'archive/cold.md'").fetchone()[0] >= 1
+        assert conn.execute("SELECT COUNT(*) FROM chunks WHERE rel_path = 'optout.md'").fetchone()[0] == 0
+
+    # Now add exclude_index_globs to vault_config.json without touching archive/cold.md mtime
+    cfg_path = vault / ".kb" / "vault_config.json"
+    cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    cfg["exclude_index_globs"] = ["archive/**"]
+    cfg_path.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+
+    main(["--vault", str(vault), "sync", "--no-embed"])
+    capsys.readouterr()
+    with sqlite3.connect(vault / ".kb" / "index.db") as conn:
+        assert conn.execute("SELECT COUNT(*) FROM documents WHERE rel_path = 'archive/cold.md'").fetchone()[0] == 1
+        assert conn.execute("SELECT COUNT(*) FROM chunks WHERE rel_path = 'archive/cold.md'").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM links WHERE source_path = 'archive/cold.md'").fetchone()[0] >= 1
+
+    # Gate 1-6 verify must still pass with 0 violations
+    main(["--vault", str(vault), "verify", "--allow-lexical-only", "--json"])
+    rep = json.loads(capsys.readouterr().out)
+    assert rep["status"] == "PASS", rep
+
+
+def test_sync_vacuum_and_clean_subcommand(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """Verify `skb sync --vacuum` and `skb clean [--dry-run] [--json]`."""
+    import sqlite3
+
+    vault = tmp_path / "clean-vault"
+    main(["init", str(vault), "--no-embed"])
+    capsys.readouterr()
+
+    # Create disposable caches + stale hips temp dir
+    cache_dir = vault / "scripts" / "__pycache__"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    pyc = cache_dir / "mod.cpython-314.pyc"
+    pyc.write_bytes(b"0" * 4096)
+    ds = vault / ".DS_Store"
+    ds.write_bytes(b"ds")
+    stale_hips = vault / ".kb" / "hips-index.tmp.99999"
+    stale_hips.mkdir(parents=True, exist_ok=True)
+    (stale_hips / "junk").write_bytes(b"x" * 1024)
+
+    # Dry run keeps artifacts intact
+    main(["--vault", str(vault), "clean", "--dry-run", "--json"])
+    dry_rep = json.loads(capsys.readouterr().out)
+    assert dry_rep["status"] == "DRY_RUN"
+    assert pyc.exists() and ds.exists() and stale_hips.exists()
+    assert dry_rep["removed_bytes"] >= 5120
+
+    # Live clean removes them and vacuums
+    main(["--vault", str(vault), "clean", "--json"])
+    clean_rep = json.loads(capsys.readouterr().out)
+    assert clean_rep["status"] == "CLEANED"
+    assert not cache_dir.exists() and not ds.exists() and not stale_hips.exists()
+
+    # `skb sync --vacuum` succeeds cleanly
+    main(["--vault", str(vault), "sync", "--no-embed", "--vacuum"])
+    out = capsys.readouterr().out
+    assert "Vault total:" in out
+    with sqlite3.connect(vault / ".kb" / "index.db") as conn:
+        assert conn.execute("PRAGMA freelist_count;").fetchone()[0] == 0

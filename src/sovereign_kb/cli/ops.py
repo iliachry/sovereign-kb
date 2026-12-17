@@ -6,6 +6,7 @@ import argparse
 import datetime
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -21,7 +22,7 @@ from .markdown_embed import (
     parse_frontmatter,
 )
 from .retrieval_notes import call_llm, hybrid_retrieve
-from .sync_hips import _is_index_stale, cmd_sync, hips_retrieve, sync_hips_index
+from .sync_hips import _is_index_stale, cmd_sync, compact_sqlite_db, hips_retrieve, sync_hips_index
 from .verify import cmd_verify
 
 
@@ -578,3 +579,128 @@ def cmd_rsi(args) -> None:
             f"  SHA-256 Chain Ledger : {report['ledger']['entry_hash'][:24]}... "
             f"(cycles={report['ledger']['total_cycles']}, chain_ok={report['ledger']['chain_verified']})"
         )
+
+
+def _dir_size_bytes(path: Path) -> int:
+    if path.is_file():
+        return path.stat().st_size
+    total = 0
+    for root_dir, _, filenames in os.walk(path):
+        for fname in filenames:
+            try:
+                total += (Path(root_dir) / fname).stat().st_size
+            except OSError:
+                pass
+    return total
+
+
+def cmd_clean(args) -> None:
+    """Remove untracked local caches/temp artifacts, compact ``.kb/index.db``, and report advisories."""
+    vault_dir = resolve_vault_dir(getattr(args, "vault", None), must_exist=True)
+    dry_run = bool(getattr(args, "dry_run", False))
+
+    tracked: set[str] = set()
+    if (vault_dir / ".git").exists():
+        ls_out = subprocess.run(
+            ["git", "-C", str(vault_dir), "ls-files"],
+            capture_output=True,
+            text=True,
+            check=False,
+        ).stdout
+        tracked = {ln.strip() for ln in ls_out.splitlines() if ln.strip()}
+
+    removed_paths: list[str] = []
+    removed_bytes = 0
+    advisories: list[str] = []
+    cache_dir_names = {"__pycache__", ".pytest_cache", ".ruff_cache"}
+
+    for dirpath, dirnames, filenames in os.walk(vault_dir):
+        rel_dir = Path(dirpath).relative_to(vault_dir)
+        # Skip .git and .venv completely
+        dirnames[:] = [d for d in dirnames if d not in (".git", ".venv")]
+
+        for dname in list(dirnames):
+            cand = Path(dirpath) / dname
+            rel_cand = cand.relative_to(vault_dir).as_posix()
+            if dname in cache_dir_names or (
+                rel_dir.as_posix() == ".kb"
+                and (dname.startswith("hips-index.tmp.") or dname.startswith("hips-index.old."))
+            ):
+                if any(t == rel_cand or t.startswith(rel_cand + "/") for t in tracked):
+                    continue
+                sz = _dir_size_bytes(cand)
+                if not dry_run:
+                    shutil.rmtree(cand, ignore_errors=True)
+                removed_paths.append(rel_cand)
+                removed_bytes += sz
+                dirnames.remove(dname)
+
+        for fname in filenames:
+            cand = Path(dirpath) / fname
+            rel_cand = cand.relative_to(vault_dir).as_posix()
+            is_temp_hips = rel_dir.as_posix() == ".kb" and (
+                fname.startswith("hips-chunks.jsonl.tmp.") or fname.startswith("hips-chunks.jsonl.old.")
+            )
+            if fname == ".DS_Store" or fname.endswith(".pyc") or is_temp_hips:
+                if rel_cand in tracked:
+                    continue
+                try:
+                    sz = cand.stat().st_size
+                except OSError:
+                    sz = 0
+                if not dry_run:
+                    cand.unlink(missing_ok=True)
+                removed_paths.append(rel_cand)
+                removed_bytes += sz
+            elif cand.suffix.lower() in (".mp4", ".mov") and rel_cand not in tracked:
+                try:
+                    sz = cand.stat().st_size
+                except OSError:
+                    sz = 0
+                if sz >= 20 * 1024 * 1024:
+                    advisories.append(f"Large untracked media ({sz / 1048576:.1f} MiB): {rel_cand}")
+
+    wt_root = vault_dir / ".claude" / "worktrees"
+    if wt_root.is_dir():
+        for child in sorted(wt_root.iterdir()):
+            if child.is_dir():
+                sz = _dir_size_bytes(child)
+                advisories.append(
+                    f"Claude worktree directory ({sz / 1048576:.1f} MiB): {child.relative_to(vault_dir).as_posix()}"
+                )
+
+    sqlite_reclaimed_bytes = 0
+    db_file = vault_dir / ".kb" / "index.db"
+    if db_file.is_file():
+        conn = get_db(vault_dir)
+        try:
+            if dry_run:
+                ps = int(conn.execute("PRAGMA page_size;").fetchone()[0])
+                fl = int(conn.execute("PRAGMA freelist_count;").fetchone()[0])
+                sqlite_reclaimed_bytes = ps * fl
+            else:
+                sqlite_reclaimed_bytes = compact_sqlite_db(conn, force=True)
+        finally:
+            conn.close()
+
+    total_reclaimed = removed_bytes + sqlite_reclaimed_bytes
+    report = {
+        "status": "DRY_RUN" if dry_run else "CLEANED",
+        "dry_run": dry_run,
+        "vault_dir": str(vault_dir),
+        "removed_paths": removed_paths,
+        "removed_bytes": removed_bytes,
+        "sqlite_reclaimed_bytes": sqlite_reclaimed_bytes,
+        "total_reclaimed_bytes": total_reclaimed,
+        "advisories": advisories,
+    }
+    if getattr(args, "json", False):
+        print(json.dumps(report, indent=2))
+    else:
+        tag = "DRY RUN" if dry_run else "CLEANED"
+        print(f"=== Sovereign-KB Vault Clean ({tag}) ===")
+        print(f"  Artifacts Removed  : {len(removed_paths)} ({removed_bytes / 1048576:.2f} MiB)")
+        print(f"  SQLite Reclaimed   : {sqlite_reclaimed_bytes / 1048576:.2f} MiB")
+        print(f"  Total Reclaimed    : {total_reclaimed / 1048576:.2f} MiB")
+        for adv in advisories:
+            print(f"  [advisory] {adv}")

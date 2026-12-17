@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import array
+import fnmatch
 import json
 import math
 import os
@@ -71,6 +72,7 @@ def parse_frontmatter(text: str) -> dict[str, Any]:
         "tags_list": [],
         "related": [],
         "aliases": [],
+        "index": True,
         "has_frontmatter": False,
         "yaml_error": "",
     }
@@ -130,6 +132,8 @@ def parse_frontmatter(text: str) -> dict[str, Any]:
                     meta["aliases"] = items
                 elif v_clean:
                     meta["aliases"] = [x.strip() for x in v_clean.split(",") if x.strip()]
+            elif k == "index":
+                meta["index"] = v_clean.lower() not in ("false", "no", "0")
             elif k in ("date", "last_modified", "modified"):
                 if not meta["updated"]:
                     meta["updated"] = v_clean
@@ -143,6 +147,40 @@ def parse_frontmatter(text: str) -> dict[str, Any]:
     if meta["tags_list"] and not meta["tags"]:
         meta["tags"] = ", ".join(meta["tags_list"])
     return meta
+
+
+def load_exclude_index_globs(vault_dir: Path) -> tuple[str, ...]:
+    """Read optional ``exclude_index_globs`` list from ``<vault_dir>/.kb/vault_config.json``."""
+    cfg_path = vault_dir / ".kb" / "vault_config.json"
+    if not cfg_path.is_file():
+        return ()
+    try:
+        data = json.loads(cfg_path.read_text(encoding="utf-8"))
+    except Exception:
+        return ()
+    raw = data.get("exclude_index_globs")
+    if not isinstance(raw, list):
+        return ()
+    return tuple(str(p).strip().lstrip("/") for p in raw if isinstance(p, str) and p.strip())
+
+
+def is_doc_chunk_excluded(
+    rel_path: str,
+    exclude_globs: tuple[str, ...],
+    meta: dict[str, Any] | None = None,
+) -> bool:
+    """Return True if a note should stay in ``documents``/``links`` but skip chunking/FTS/HIPS."""
+    if meta is not None and meta.get("index") is False:
+        return True
+    norm_path = Path(rel_path).as_posix().lstrip("/")
+    for pat in exclude_globs:
+        if pat.endswith("/**"):
+            prefix = pat[:-2]
+            if norm_path.startswith(prefix):
+                return True
+        if fnmatch.fnmatchcase(norm_path, pat):
+            return True
+    return False
 
 
 def extract_wikilinks(

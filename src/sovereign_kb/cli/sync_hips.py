@@ -37,7 +37,9 @@ from .markdown_embed import (
     build_stem_lookup,
     extract_wikilinks,
     get_embedding,
+    is_doc_chunk_excluded,
     list_vault_md_files,
+    load_exclude_index_globs,
     parse_frontmatter,
     split_markdown_chunks,
     unit_vector_blob,
@@ -239,6 +241,26 @@ def _verify_fts_index(conn: sqlite3.Connection) -> None:
                     raise sqlite3.DatabaseError(f"chunks_fts MATCH failed for chunk rowid={cid}")
 
 
+def compact_sqlite_db(conn: sqlite3.Connection, force: bool = False) -> int:
+    """Checkpoint WAL and VACUUM when ``force`` is True or freelist >= 4 MiB and >= 10% of DB."""
+    try:
+        page_size = int(conn.execute("PRAGMA page_size;").fetchone()[0])
+        page_count = int(conn.execute("PRAGMA page_count;").fetchone()[0])
+        freelist = int(conn.execute("PRAGMA freelist_count;").fetchone()[0])
+    except sqlite3.DatabaseError:
+        return 0
+    freelist_bytes = freelist * page_size
+    if not force and not (freelist_bytes >= 4 * 1024 * 1024 and (freelist / max(page_count, 1)) >= 0.10):
+        return 0
+    try:
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+        conn.execute("VACUUM;")
+        new_pages = int(conn.execute("PRAGMA page_count;").fetchone()[0])
+        return max(0, (page_count - new_pages) * page_size)
+    except sqlite3.DatabaseError:
+        return 0
+
+
 def cmd_sync(args) -> None:
     vault_dir = resolve_vault_dir(getattr(args, "vault", None))
     if getattr(args, "no_embed", False) and getattr(args, "persist_no_embed", False):
@@ -257,15 +279,20 @@ def cmd_sync(args) -> None:
     conn = get_db(vault_dir)
     md_files = list_vault_md_files(vault_dir)
     stem_lookup = build_stem_lookup(vault_dir, md_files)
+    exclude_globs = load_exclude_index_globs(vault_dir)
     updated_count = 0
     embedded_count = 0
     no_embed = _is_vault_no_embed(vault_dir, getattr(args, "no_embed", False))
 
     existing_docs = {row["rel_path"]: row["mtime"] for row in conn.execute("SELECT rel_path, mtime FROM documents")}
+    docs_with_chunks = {row["rel_path"] for row in conn.execute("SELECT DISTINCT rel_path FROM chunks")}
     docs_missing_vecs: set[str] = set()
     if not no_embed:
         missing_rows = [
-            row["rel_path"] for row in conn.execute("SELECT DISTINCT rel_path FROM chunks WHERE embedding IS NULL")
+            row["rel_path"]
+            for row in conn.execute(
+                "SELECT DISTINCT rel_path FROM chunks WHERE is_vector_eligible = 1 AND embedding IS NULL"
+            )
         ]
         if missing_rows and get_embedding("ping") is not None:
             docs_missing_vecs = set(missing_rows)
@@ -296,13 +323,20 @@ def cmd_sync(args) -> None:
         seen_paths.add(rel_path)
         mtime = path.stat().st_mtime
 
+        glob_excluded = is_doc_chunk_excluded(rel_path, exclude_globs)
+        has_chunks = rel_path in docs_with_chunks
         if (
             not getattr(args, "force", False)
             and rel_path in existing_docs
             and abs(existing_docs[rel_path] - mtime) < 1e-4
-            and rel_path not in docs_missing_vecs
+            and (glob_excluded or rel_path not in docs_missing_vecs)
+            and not (glob_excluded and has_chunks)
         ):
-            continue
+            if not glob_excluded and not has_chunks:
+                # Note may have previously been excluded via `index: false` or `exclude_index_globs`
+                pass
+            else:
+                continue
 
         text = path.read_text(encoding="utf-8", errors="replace")
         meta = parse_frontmatter(text)
@@ -348,6 +382,15 @@ def cmd_sync(args) -> None:
                     "INSERT OR IGNORE INTO links (source_path, target_path) VALUES (?, ?)",
                     (rel_path, target),
                 )
+
+        if is_doc_chunk_excluded(rel_path, exclude_globs, meta):
+            if (
+                rel_path in docs_with_chunks
+                or rel_path not in existing_docs
+                or abs(existing_docs[rel_path] - mtime) >= 1e-4
+            ):
+                updated_count += 1
+            continue
 
         vec_eligible = 1 if is_doc_vector_eligible(rel_path, str(meta["updated"]), max_episodic_days=60) else 0
 
@@ -418,6 +461,7 @@ def cmd_sync(args) -> None:
                     )
 
     conn.commit()
+    reclaimed_bytes = compact_sqlite_db(conn, force=bool(getattr(args, "vacuum", False)))
     total_docs = conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
     total_chunks = conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]
     total_links = conn.execute("SELECT COUNT(*) FROM links").fetchone()[0]
@@ -441,13 +485,14 @@ def cmd_sync(args) -> None:
     conn.close()
     if not getattr(args, "quiet", False):
         hips_msg = f", {hips_chunks} chunks in hips Block-Max WAND index" if hips_ok else ""
+        vac_msg = f", vacuumed {reclaimed_bytes / 1048576:.1f} MiB" if reclaimed_bytes > 0 else ""
         vec_msg = (
             "FTS5 lexical index"
             if (no_embed and embedded_count == 0)
             else f"{embedded_count} chunks with {EMBED_MODEL} vectors"
         )
         print(
-            f"[sovereign-kb sync] Updated {updated_count} file(s) ({vec_msg}{hips_msg}). "
+            f"[sovereign-kb sync] Updated {updated_count} file(s) ({vec_msg}{hips_msg}{vac_msg}). "
             f"Vault total: {total_docs} notes, {total_chunks} chunks, {total_links} graph links."
         )
 

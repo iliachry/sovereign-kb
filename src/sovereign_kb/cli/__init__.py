@@ -34,12 +34,14 @@ from .markdown_embed import (
     cosine_sim,
     extract_wikilinks,
     get_embedding,
+    is_doc_chunk_excluded,
     list_vault_md_files,
+    load_exclude_index_globs,
     parse_frontmatter,
     split_markdown_chunks,
     unit_vector_blob,
 )
-from .ops import _git_stash_count, cmd_certify, cmd_git_sync, cmd_hips, cmd_rsi, pull_rebase_autostash
+from .ops import _git_stash_count, cmd_certify, cmd_clean, cmd_git_sync, cmd_hips, cmd_rsi, pull_rebase_autostash
 from .parser_main import (
     _normalize_cli_aliases,
     build_parser,
@@ -134,6 +136,7 @@ __all__ = [
     "cmd_ask",
     "cmd_capture",
     "cmd_certify",
+    "cmd_clean",
     "cmd_code_graph",
     "cmd_dashboard",
     "cmd_falsify",
@@ -162,8 +165,10 @@ __all__ = [
     "get_embedding",
     "hips_retrieve",
     "hybrid_retrieve",
+    "is_doc_chunk_excluded",
     "is_doc_vector_eligible",
     "list_vault_md_files",
+    "load_exclude_index_globs",
     "main",
     "parse_frontmatter",
     "pull_rebase_autostash",

@@ -11,7 +11,7 @@ from typing import Any
 
 from .. import install_check
 from .config_db import resolve_vault_dir
-from .ops import cmd_certify, cmd_git_sync, cmd_hips, cmd_rsi
+from .ops import cmd_certify, cmd_clean, cmd_git_sync, cmd_hips, cmd_rsi
 from .retrieval_notes import cmd_ask, cmd_capture, cmd_me, cmd_resume, cmd_search, cmd_status
 from .scaffold import ARCHETYPES, GWI_LENS_SKILL_ROUTING, cmd_scaffold
 from .skills import cmd_skills
@@ -106,6 +106,14 @@ def build_parser(show_all_aliases: bool = False) -> argparse.ArgumentParser:
     p_sync.add_argument(
         "--no-embed", action="store_true", help="Index FTS5 & graph only without calling embedding endpoint"
     )
+    p_sync.add_argument("--vacuum", action="store_true", help="Checkpoint WAL and VACUUM .kb/index.db after syncing")
+
+    p_clean = sub.add_parser(
+        "clean",
+        help="Remove untracked local caches/temp artifacts, compact .kb/index.db, and report large untracked advisories",
+    )
+    p_clean.add_argument("--dry-run", action="store_true", help="Preview cleanable artifacts without deleting")
+    p_clean.add_argument("--json", action="store_true", help="Output machine-readable JSON clean report")
 
     p_search = sub.add_parser("search", help="Search across your Markdown vault (BM25 + HIPS WAND + Vector + Graph)")
     p_search.add_argument("query", nargs="+", help="Search query")
@@ -563,6 +571,8 @@ def main(argv: list[str] | None = None) -> None:
         if getattr(args, "no_embed", False):
             args.persist_no_embed = True
         cmd_sync(args)
+    elif args.cmd == "clean":
+        cmd_clean(args)
     elif args.cmd == "search":
         cmd_search(args)
     elif args.cmd == "hips":
