@@ -339,13 +339,13 @@ def test_package_version_sync() -> None:
 def _bare_remote_with_ahead_commit(tmp_path: Path) -> tuple[Path, Path]:
     """Create a local bare remote and two clones; push one commit from clone2 so checkout is 1 behind."""
     bare = tmp_path / "remote.git"
-    subprocess.run(["git", "init", "--bare", "-q", str(bare)], check=True)
+    subprocess.run(["git", "init", "--bare", "-b", "main", "-q", str(bare)], check=True)
     checkout = _checkout(tmp_path)
     _git(checkout, "remote", "add", "origin", str(bare))
     _git(checkout, "push", "-qu", "origin", "main")
 
     peer = tmp_path / "peer"
-    subprocess.run(["git", "clone", "-q", str(bare), str(peer)], check=True)
+    subprocess.run(["git", "clone", "-b", "main", "-q", str(bare), str(peer)], check=True)
     (peer / "src" / "sovereign_kb" / "gwi.py").write_text("THRESHOLD = 9.75\n", encoding="utf-8")
     _git(peer, "add", "-A")
     _git(peer, "commit", "-qm", "upstream advance")
