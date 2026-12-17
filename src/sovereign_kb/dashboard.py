@@ -28,6 +28,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+from .cli.markdown_embed import is_close_fence, match_open_fence
+
 
 def discover_vaults(active_vault: Path, config_path: Path) -> list[dict[str, Any]]:
     """Discover local Sovereign-KB vaults on disk without hardcoding private host identifiers."""
@@ -146,13 +148,13 @@ def build_dashboard_snapshot(
         fence_char: str | None = None
         fence_len = 0
         for line_no, raw_line in enumerate(text.splitlines(), 1):
-            m_fence = re.match(r"^\s*(`{3,}|~{3,})", raw_line)
-            if m_fence:
-                run = m_fence.group(1)
-                if fence_char is None:
-                    fence_char = run[0]
-                    fence_len = len(run)
-                elif run[0] == fence_char and len(run) >= fence_len:
+            if fence_char is None:
+                opened = match_open_fence(raw_line)
+                if opened:
+                    fence_char, fence_len = opened
+                    continue
+            else:
+                if is_close_fence(raw_line, fence_char, fence_len):
                     fence_char = None
                     fence_len = 0
                 continue

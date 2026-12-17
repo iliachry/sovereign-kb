@@ -21,6 +21,7 @@ from sovereign_kb.gwi_core import (
     compute_snrc,
 )
 
+from ..cli.markdown_embed import is_close_fence, match_open_fence
 from .utils import _SECRET_LEAK_RE, validate_skill_frontmatter
 
 
@@ -281,14 +282,12 @@ def evaluate_kb_profile(
 
         for line_no, raw_line in enumerate(text.splitlines(), 1):
             if fence_char is None:
-                m_open = re.match(r"^\s*(`{3,}|~{3,})(.*)$", raw_line)
-                if m_open and not (m_open.group(1)[0] == "`" and "`" in m_open.group(2)):
-                    fence_char = m_open.group(1)[0]
-                    fence_len = len(m_open.group(1))
+                opened = match_open_fence(raw_line)
+                if opened:
+                    fence_char, fence_len = opened
                     continue
             else:
-                m_close = re.match(r"^\s*(`{3,}|~{3,})\s*$", raw_line)
-                if m_close and m_close.group(1)[0] == fence_char and len(m_close.group(1)) >= fence_len:
+                if is_close_fence(raw_line, fence_char, fence_len):
                     fence_char = None
                     fence_len = 0
                 continue
@@ -314,15 +313,13 @@ def evaluate_kb_profile(
         b_fence_len = 0
         for b_line in body.splitlines():
             if b_fence_char is None:
-                m_bopen = re.match(r"^\s*(`{3,}|~{3,})(.*)$", b_line)
-                if m_bopen and not (m_bopen.group(1)[0] == "`" and "`" in m_bopen.group(2)):
-                    b_fence_char = m_bopen.group(1)[0]
-                    b_fence_len = len(m_bopen.group(1))
+                opened = match_open_fence(b_line)
+                if opened:
+                    b_fence_char, b_fence_len = opened
                     continue
                 prose_lines_outside_fences.append(b_line)
             else:
-                m_bclose = re.match(r"^\s*(`{3,}|~{3,})\s*$", b_line)
-                if m_bclose and m_bclose.group(1)[0] == b_fence_char and len(m_bclose.group(1)) >= b_fence_len:
+                if is_close_fence(b_line, b_fence_char, b_fence_len):
                     b_fence_char = None
                     b_fence_len = 0
         body_words = re.findall(r"\b\w+\b", "\n".join(prose_lines_outside_fences))

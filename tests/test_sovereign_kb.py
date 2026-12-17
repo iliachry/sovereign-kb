@@ -3796,3 +3796,70 @@ def test_sync_vacuum_and_clean_subcommand(tmp_path: Path, capsys: pytest.Capture
     assert "Vault total:" in out
     with sqlite3.connect(vault / ".kb" / "index.db") as conn:
         assert conn.execute("PRAGMA freelist_count;").fetchone()[0] == 0
+
+
+def test_indented_python_traceback_tildes_do_not_open_unclosed_fence(tmp_path: Path) -> None:
+    """CommonMark 4+-space indented Python 3.11+ tilde underlines must not open a fence."""
+    from sovereign_kb.cli.markdown_embed import extract_wikilinks
+    from sovereign_kb.gwi.profile_kb import evaluate_kb_profile
+
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    (vault / "INDEX.md").write_text(
+        "---\n"
+        'title: "Index"\n'
+        "type: index\n"
+        "updated: 2026-12-17\n"
+        "tags: [index]\n"
+        "---\n\n"
+        "# Index\n\n"
+        "- [[trace-note]]\n"
+        "- [[list-fence-note]]\n",
+        encoding="utf-8",
+    )
+    (vault / "trace-note.md").write_text(
+        "---\n"
+        'title: "Trace Note"\n'
+        "type: episodic\n"
+        "updated: 2026-12-17\n"
+        "tags: [episodic, debug]\n"
+        "related:\n"
+        '  - "[[INDEX]]"\n'
+        "---\n\n"
+        "# Traceback Note\n\n"
+        "Traceback (most recent call last):\n"
+        "    return self.graph.root_nodes(key[0])[0]\n"
+        "           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^\n\n"
+        "~~~text\n"
+        "valid tilde fence\n"
+        "~~~\n\n"
+        "Follow-up references [[INDEX]] cleanly.\n",
+        encoding="utf-8",
+    )
+    (vault / "list-fence-note.md").write_text(
+        "---\n"
+        'title: "List Fence Note"\n'
+        "type: guide\n"
+        "updated: 2026-12-17\n"
+        "tags: [guide, markdown]\n"
+        "related:\n"
+        '  - "[[INDEX]]"\n'
+        "---\n\n"
+        "# List Fence Note\n\n"
+        "1. Indented list code block:\n"
+        "     ```bash\n"
+        "     echo ok [[ignored]]\n"
+        "     ```\n\n"
+        "Outside link [[INDEX]].\n",
+        encoding="utf-8",
+    )
+
+    links = extract_wikilinks((vault / "trace-note.md").read_text(encoding="utf-8"))
+    assert "INDEX.md" in links
+    list_links = extract_wikilinks((vault / "list-fence-note.md").read_text(encoding="utf-8"))
+    assert "INDEX.md" in list_links
+    assert "ignored.md" not in list_links
+
+    report = evaluate_kb_profile(vault)
+    blocker_ids = {b["id"] for b in report.get("blockers", [])}
+    assert "GWI-KB-P01" not in blocker_ids

@@ -183,6 +183,24 @@ def is_doc_chunk_excluded(
     return False
 
 
+def match_open_fence(line: str) -> tuple[str, int] | None:
+    """Match CommonMark opening fence, ignoring 4+-space Python traceback tilde underlines."""
+    m = re.match(r"^\s*(`{3,})(.*)$", line)
+    if m and "`" not in m.group(2):
+        return ("`", len(m.group(1)))
+    m = re.match(r"^ {0,3}(~{3,})(.*)$", line)
+    if m and "^" not in m.group(2):
+        return ("~", len(m.group(1)))
+    return None
+
+
+def is_close_fence(line: str, fence_char: str, fence_len: int) -> bool:
+    """Match CommonMark closing fence matching the active fence char and minimum length."""
+    pat = r"^\s*(`{3,})\s*$" if fence_char == "`" else r"^ {0,3}(~{3,})\s*$"
+    m = re.match(pat, line)
+    return bool(m and len(m.group(1)) >= fence_len)
+
+
 def extract_wikilinks(
     text: str,
     stem_lookup: dict[str, str] | None = None,
@@ -193,17 +211,15 @@ def extract_wikilinks(
     fence_char: str | None = None
     fence_len = 0
     for line in text.splitlines():
-        m_fence = re.match(r"^\s*(`{3,}|~{3,})", line)
-        if m_fence:
-            run = m_fence.group(1)
-            if fence_char is None:
-                fence_char = run[0]
-                fence_len = len(run)
+        if fence_char is None:
+            opened = match_open_fence(line)
+            if opened:
+                fence_char, fence_len = opened
                 continue
-            elif run[0] == fence_char and len(run) >= fence_len:
-                fence_char = None
-                fence_len = 0
-                continue
+        elif is_close_fence(line, fence_char, fence_len):
+            fence_char = None
+            fence_len = 0
+            continue
         if fence_char is None:
             line_no_inline = re.sub(r"`[^`]+`", "", line)
             cleaned_lines.append(line_no_inline)
@@ -260,13 +276,14 @@ def split_markdown_chunks(text: str, title: str) -> list[tuple[str, str, int, in
                 start_line = idx + 1
             continue
 
-        m_fence = re.match(r"^\s*(`{3,}|~{3,})", line)
-        if m_fence:
-            run = m_fence.group(1)
-            if fence_char is None:
-                fence_char = run[0]
-                fence_len = len(run)
-            elif run[0] == fence_char and len(run) >= fence_len and re.match(r"^\s*(`{3,}|~{3,})\s*$", line):
+        if fence_char is None:
+            opened = match_open_fence(line)
+            if opened:
+                fence_char, fence_len = opened
+                current_lines.append(line)
+                continue
+        else:
+            if is_close_fence(line, fence_char, fence_len):
                 fence_char = None
                 fence_len = 0
             current_lines.append(line)

@@ -18,7 +18,9 @@ from .markdown_embed import (
     build_stem_lookup,
     extract_wikilinks,
     get_embedding,
+    is_close_fence,
     list_vault_md_files,
+    match_open_fence,
     parse_frontmatter,
 )
 from .retrieval_notes import call_llm
@@ -222,13 +224,13 @@ def cmd_verify(args, no_auto_sync: bool = False) -> None:
                 )
             if p not in md_files:
                 continue
-            m_fence = re.match(r"^\s*(`{3,}|~{3,})", raw_line)
-            if m_fence:
-                run = m_fence.group(1)
-                if fence_char is None:
-                    fence_char = run[0]
-                    fence_len = len(run)
-                elif run[0] == fence_char and len(run) >= fence_len:
+            if fence_char is None:
+                opened = match_open_fence(raw_line)
+                if opened:
+                    fence_char, fence_len = opened
+                    continue
+            else:
+                if is_close_fence(raw_line, fence_char, fence_len):
                     fence_char = None
                     fence_len = 0
                 continue
