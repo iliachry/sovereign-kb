@@ -8,6 +8,7 @@ import hashlib
 import importlib.util
 import json
 import math
+import operator
 import random
 import sys
 from dataclasses import asdict, dataclass
@@ -15,6 +16,8 @@ from pathlib import Path
 from typing import Any
 
 from .features import ACTIONS, JEPATransition, dot, l2_normalize
+
+_MUL = operator.mul
 
 ACTION_TO_ID: dict[str, int] = {name: i for i, name in enumerate(ACTIONS)}
 
@@ -53,13 +56,15 @@ def _init_matrix(rows: int, cols: int, std: float, rng: random.Random) -> list[l
 
 
 def _matvec(mat: list[list[float]], vec: list[float], bias: list[float] | None = None) -> list[float]:
-    out = [0.0] * len(mat)
-    for i, row in enumerate(mat):
-        s = bias[i] if bias is not None else 0.0
-        for w, x in zip(row, vec, strict=True):
-            s += w * x
-        out[i] = s
-    return out
+    vlen = len(vec)
+    for row in mat:
+        if len(row) != vlen:
+            raise ValueError(f"_matvec() length mismatch: {len(row)} != {vlen}")
+    if bias is not None:
+        if len(bias) != len(mat):
+            raise ValueError(f"_matvec() bias length mismatch: {len(bias)} != {len(mat)}")
+        return [bi + sum(map(_MUL, row, vec)) for row, bi in zip(mat, bias)]
+    return [sum(map(_MUL, row, vec)) for row in mat]
 
 
 def _norm_with_stats(z: list[float]) -> tuple[list[float], float]:
@@ -228,7 +233,7 @@ class VaultJEPA:
             best_idx = -1
             best_norm_sq = 0.0
             for idx, rvec in enumerate(residuals):
-                nsq = sum(x * x for x in rvec)
+                nsq = sum(map(_MUL, rvec, rvec))
                 if nsq > best_norm_sq:
                     best_norm_sq = nsq
                     best_idx = idx
@@ -242,26 +247,23 @@ class VaultJEPA:
             # Modified Gram-Schmidt (2 passes for numerical orthogonality)
             for _ in range(2):
                 for q in basis:
-                    proj = dot(cand, q)
-                    for j in range(in_dim):
-                        cand[j] -= proj * q[j]
+                    proj = sum(map(_MUL, cand, q))
+                    cand = [c - proj * qj for c, qj in zip(cand, q)]
             q_new = l2_normalize(cand)
-            if sum(x * x for x in q_new) <= 1e-12:
+            if sum(map(_MUL, q_new, q_new)) <= 1e-12:
                 rng = random.Random(self.config.seed + 20011 + k)
                 cand = [rng.gauss(0.0, 1.0) for _ in range(in_dim)]
                 for q in basis:
-                    proj = dot(cand, q)
-                    for j in range(in_dim):
-                        cand[j] -= proj * q[j]
+                    proj = sum(map(_MUL, cand, q))
+                    cand = [c - proj * qj for c, qj in zip(cand, q)]
                 q_new = l2_normalize(cand)
             basis.append(q_new)
 
             # Deflate residuals
             for rvec in residuals:
-                proj = dot(rvec, q_new)
+                proj = sum(map(_MUL, rvec, q_new))
                 if abs(proj) > 1e-12:
-                    for j in range(in_dim):
-                        rvec[j] -= proj * q_new[j]
+                    rvec[:] = [rv - proj * qj for rv, qj in zip(rvec, q_new)]
 
         self._proj_mat = basis
         self._proj_fitted = True
@@ -293,19 +295,11 @@ class VaultJEPA:
         m_vec = [0.0] * h_d
         h_vec = [0.0] * h_d
         for k in range(h_d):
-            u_k = self.b1[k]
-            w1s_k = self.W1s[k]
-            for j in range(d):
-                u_k += w1s_k[j] * s_x[j]
+            u_k = self.b1[k] + sum(map(_MUL, self.W1s[k], s_x))
             u_vec[k] = u_k
 
-            wg_k = self.W_gamma[k]
-            w1a_k = self.W1a[k]
-            raw_g = 0.0
-            beta_k = 0.0
-            for j in range(a_d):
-                raw_g += wg_k[j] * ea[j]
-                beta_k += w1a_k[j] * ea[j]
+            raw_g = sum(map(_MUL, self.W_gamma[k], ea))
+            beta_k = sum(map(_MUL, self.W1a[k], ea))
             gt_k = math.tanh(raw_g)
             m_k = 1.0 + gt_k
             gamma_t[k] = gt_k
@@ -313,11 +307,7 @@ class VaultJEPA:
             z_h = m_k * u_k + beta_k
             h_vec[k] = z_h if z_h > 0.0 else 0.0
 
-        z_hat = [self.b2[i] + s_x[i] for i in range(d)]
-        for i in range(d):
-            w2_i = self.W2[i]
-            for k in range(h_d):
-                z_hat[i] += w2_i[k] * h_vec[k]
+        z_hat = [b2_i + sx_i + sum(map(_MUL, w2_i, h_vec)) for b2_i, sx_i, w2_i in zip(self.b2, s_x, self.W2)]
         shat, inv_hat = _norm_with_stats(z_hat)
         return {
             "shat": shat,
@@ -418,11 +408,13 @@ class VaultJEPA:
         self,
         transitions: list[JEPATransition],
         max_chains: int = 384,
+        proj_fn: Any = None,
     ) -> list[tuple[list[float], int, int, list[float], str]]:
         by_src: dict[str, list[JEPATransition]] = {}
         for tr in transitions:
             by_src.setdefault(tr.src_key, []).append(tr)
 
+        project = proj_fn if proj_fn is not None else self.project_input
         chains: list[tuple[list[float], int, int, list[float], str]] = []
         for tr1 in transitions:
             for tr2 in by_src.get(tr1.tgt_key, ()):
@@ -430,10 +422,10 @@ class VaultJEPA:
                     continue
                 chains.append(
                     (
-                        self.project_input(tr1.src_vec),
+                        project(tr1.src_vec),
                         ACTION_TO_ID.get(tr1.action, 0),
                         ACTION_TO_ID.get(tr2.action, 0),
-                        self.project_input(tr2.tgt_vec),
+                        project(tr2.tgt_vec),
                         tr2.tgt_path,
                     )
                 )
@@ -489,16 +481,30 @@ class VaultJEPA:
         a_d = cfg.action_dim
         rng = random.Random(cfg.seed)
 
+        proj_cache: dict[int, list[float]] = {}
+
+        def _proj_cached(v: list[float]) -> list[float]:
+            k = id(v)
+            res = proj_cache.get(k)
+            if res is None:
+                res = self.project_input(v)
+                proj_cache[k] = res
+            return res
+
         proj_pairs = [
             (
-                self.project_input(tr.src_vec),
+                _proj_cached(tr.src_vec),
                 ACTION_TO_ID.get(tr.action, 0),
-                self.project_input(tr.tgt_vec),
+                _proj_cached(tr.tgt_vec),
                 tr.tgt_path,
             )
             for tr in transitions
         ]
-        chains = self._build_two_hop_chains(transitions) if cfg.rollout_weight > 0.0 else []
+        chains = (
+            self._build_two_hop_chains(transitions, proj_fn=_proj_cached)
+            if cfg.rollout_weight > 0.0
+            else []
+        )
 
         vel = self._zero_grad_accs(in_d, d, h_d, a_d)
         gamma = 0.7 / math.sqrt(float(d))
@@ -728,8 +734,18 @@ class VaultJEPA:
         d = cfg.latent_dim
         gamma = 0.7 / math.sqrt(float(d))
 
-        xs = torch.tensor([self.project_input(tr.src_vec) for tr in transitions], dtype=torch.float32, device=device)
-        ys = torch.tensor([self.project_input(tr.tgt_vec) for tr in transitions], dtype=torch.float32, device=device)
+        proj_cache: dict[int, list[float]] = {}
+
+        def _proj_cached(v: list[float]) -> list[float]:
+            k = id(v)
+            res = proj_cache.get(k)
+            if res is None:
+                res = self.project_input(v)
+                proj_cache[k] = res
+            return res
+
+        xs = torch.tensor([_proj_cached(tr.src_vec) for tr in transitions], dtype=torch.float32, device=device)
+        ys = torch.tensor([_proj_cached(tr.tgt_vec) for tr in transitions], dtype=torch.float32, device=device)
         acts = torch.tensor([ACTION_TO_ID.get(tr.action, 0) for tr in transitions], dtype=torch.long, device=device)
         tgt_vocab = {p: idx for idx, p in enumerate(sorted({tr.tgt_path for tr in transitions}))}
         tgt_ids = torch.tensor([tgt_vocab[tr.tgt_path] for tr in transitions], dtype=torch.long, device=device)

@@ -401,3 +401,17 @@ def test_jepa_hierarchical_soar_heal_and_code(tmp_path: Path) -> None:
 
     inline_rel = '---\ntitle: A\ntype: note\nupdated: 2026-11-27\ntags: [a]\nrelated: ["[[foo]]"]\n---\nBody\n'
     assert _inject_related_wikilink(inline_rel, "02-operating-system/b") is None
+
+
+def test_jepa_dot_matvec_validation_and_fast_stdlib_parity() -> None:
+    import pytest
+    from sovereign_kb.jepa.model import _matvec
+
+    assert dot([1.0, 2.0], [3.0, 4.0]) == 11.0
+    with pytest.raises(ValueError, match="dot\\(\\) length mismatch"):
+        dot([1.0], [1.0, 2.0])
+    assert _matvec([[1.0, 2.0], [3.0, 4.0]], [5.0, 6.0], [0.5, -0.5]) == [17.5, 38.5]
+    with pytest.raises(ValueError, match="_matvec\\(\\) length mismatch"):
+        _matvec([[1.0, 2.0]], [5.0])
+    with pytest.raises(ValueError, match="_matvec\\(\\) bias length mismatch"):
+        _matvec([[1.0, 2.0]], [5.0, 6.0], [0.5, 1.0])

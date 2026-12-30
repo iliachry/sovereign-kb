@@ -115,6 +115,20 @@ def cmd_git_sync(args) -> None:
                     check=True,
                 ).stdout.strip()
             if status:
+                chk_conn = get_db(vault_dir)
+                try:
+                    stale_before_verify = _is_index_stale(chk_conn, vault_dir)
+                finally:
+                    chk_conn.close()
+                if stale_before_verify:
+                    cmd_sync(
+                        argparse.Namespace(
+                            vault=str(vault_dir),
+                            force=False,
+                            no_embed=_is_vault_no_embed(vault_dir),
+                            quiet=True,
+                        )
+                    )
                 subprocess.run(["git", "-C", str(vault_dir), "add", "-A"], check=True)
                 try:
                     cmd_verify(argparse.Namespace(vault=str(vault_dir), json=False, heal=False, no_auto_sync=True))

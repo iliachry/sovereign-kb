@@ -440,6 +440,20 @@ def cmd_sync(args) -> None:
             )
         updated_count += 1
 
+    # 60-day rolling window: actively expire episodic chunks that aged out even if markdown file mtime did not change
+    expired_count = 0
+    for row in conn.execute(
+        """
+        SELECT c.id, c.rel_path, d.updated
+        FROM chunks c
+        LEFT JOIN documents d ON d.rel_path = c.rel_path
+        WHERE c.is_vector_eligible = 1 AND c.rel_path LIKE '04-episodic/%'
+        """
+    ).fetchall():
+        if not is_doc_vector_eligible(row["rel_path"], str(row["updated"] or ""), max_episodic_days=60):
+            conn.execute("UPDATE chunks SET is_vector_eligible = 0, embedding = NULL WHERE id = ?", (row["id"],))
+            expired_count += 1
+
     removed_paths = set(existing_docs.keys()) - seen_paths
     for old_path in removed_paths:
         old_ids = [r["id"] for r in conn.execute("SELECT id FROM chunks WHERE rel_path = ?", (old_path,))]
@@ -469,7 +483,7 @@ def cmd_sync(args) -> None:
     hips_marker = hips_idx_dir / ".hips-sync-ok"
     db_file = vault_dir / ".kb" / "index.db"
     hips_up_to_date = False
-    if updated_count == 0 and not removed_paths and not getattr(args, "force", False) and hips_marker.is_file():
+    if updated_count == 0 and expired_count == 0 and not removed_paths and not getattr(args, "force", False) and hips_marker.is_file():
         with contextlib.suppress(OSError):
             hips_up_to_date = (
                 hips_marker.read_text(encoding="utf-8", errors="ignore").strip() == str(total_chunks)

@@ -160,3 +160,32 @@ def test_verify_auto_sync_stores_unit_vectors_for_an_edited_note(
     assert report["status"] == "PASS", report["violations"]
     assert _prompts_for(raw_embedder[before:], "Basalt") == 1, "verify did not re-embed the edited chunk"
     assert _not_unit(vault) == []
+
+
+def test_sync_expires_old_unchanged_episodic_vectors(vault: Path, raw_embedder: list[str]) -> None:
+    """Unchanged 04-episodic/ notes older than 60 days must expire to lexical-only on skb sync."""
+    ep_dir = vault / "04-episodic"
+    ep_dir.mkdir(exist_ok=True)
+    old_ep = ep_dir / "2000-01-01-log.md"
+    old_ep.write_text(
+        "---\ntitle: Old Log\ntype: episodic\nupdated: 2000-01-01\ntags: [episodic]\n---\n\n# Old\n[[INDEX]]\n",
+        encoding="utf-8",
+    )
+    _sync(vault)
+    with sqlite3.connect(vault / ".kb" / "index.db") as conn:
+        row = conn.execute(
+            "SELECT is_vector_eligible, embedding FROM chunks WHERE rel_path = '04-episodic/2000-01-01-log.md'"
+        ).fetchone()
+        assert row == (0, None)
+        # Simulate a stale vector row that aged past 60 days without file mtime change
+        conn.execute(
+            "UPDATE chunks SET is_vector_eligible = 1, embedding = ? WHERE rel_path = '04-episodic/2000-01-01-log.md'",
+            (array.array("f", [1.0] * DIM).tobytes(),),
+        )
+        conn.commit()
+    _sync(vault)
+    with sqlite3.connect(vault / ".kb" / "index.db") as conn:
+        row_after = conn.execute(
+            "SELECT is_vector_eligible, embedding FROM chunks WHERE rel_path = '04-episodic/2000-01-01-log.md'"
+        ).fetchone()
+        assert row_after == (0, None)

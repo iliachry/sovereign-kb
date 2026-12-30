@@ -5,11 +5,14 @@ from __future__ import annotations
 import array
 import hashlib
 import math
+import operator
 import random
 import re
 import sqlite3
 from dataclasses import dataclass, field
 from pathlib import Path
+
+_MUL = operator.mul
 
 ACTIONS: tuple[str, ...] = (
     "WIKILINK",
@@ -33,7 +36,9 @@ def l2_normalize(vec: list[float]) -> list[float]:
 
 def dot(a: list[float], b: list[float]) -> float:
     """Dot product of two equal-length float vectors."""
-    return sum(x * y for x, y in zip(a, b, strict=True))
+    if len(a) != len(b):
+        raise ValueError(f"dot() length mismatch: {len(a)} != {len(b)}")
+    return sum(map(_MUL, a, b))
 
 
 def hash_text_vector(text: str, dim: int = 128) -> list[float]:
