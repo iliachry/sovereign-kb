@@ -63,7 +63,7 @@ def _matvec(mat: list[list[float]], vec: list[float], bias: list[float] | None =
     if bias is not None:
         if len(bias) != len(mat):
             raise ValueError(f"_matvec() bias length mismatch: {len(bias)} != {len(mat)}")
-        return [bi + sum(map(_MUL, row, vec)) for row, bi in zip(mat, bias)]
+        return [bi + sum(map(_MUL, row, vec)) for row, bi in zip(mat, bias, strict=True)]
     return [sum(map(_MUL, row, vec)) for row in mat]
 
 
@@ -248,14 +248,14 @@ class VaultJEPA:
             for _ in range(2):
                 for q in basis:
                     proj = sum(map(_MUL, cand, q))
-                    cand = [c - proj * qj for c, qj in zip(cand, q)]
+                    cand = [c - proj * qj for c, qj in zip(cand, q, strict=True)]
             q_new = l2_normalize(cand)
             if sum(map(_MUL, q_new, q_new)) <= 1e-12:
                 rng = random.Random(self.config.seed + 20011 + k)
                 cand = [rng.gauss(0.0, 1.0) for _ in range(in_dim)]
                 for q in basis:
                     proj = sum(map(_MUL, cand, q))
-                    cand = [c - proj * qj for c, qj in zip(cand, q)]
+                    cand = [c - proj * qj for c, qj in zip(cand, q, strict=True)]
                 q_new = l2_normalize(cand)
             basis.append(q_new)
 
@@ -263,7 +263,7 @@ class VaultJEPA:
             for rvec in residuals:
                 proj = sum(map(_MUL, rvec, q_new))
                 if abs(proj) > 1e-12:
-                    rvec[:] = [rv - proj * qj for rv, qj in zip(rvec, q_new)]
+                    rvec[:] = [rv - proj * qj for rv, qj in zip(rvec, q_new, strict=True)]
 
         self._proj_mat = basis
         self._proj_fitted = True
@@ -285,9 +285,7 @@ class VaultJEPA:
 
     def _pred_fwd(self, s_x: list[float], a_idx: int) -> dict[str, Any]:
         """Forward pass of the FiLM-modulated residual predictor."""
-        d = self.config.latent_dim
         h_d = self.config.hidden_dim
-        a_d = self.config.action_dim
         ea = self.action_emb[a_idx]
 
         u_vec = [0.0] * h_d
@@ -307,7 +305,9 @@ class VaultJEPA:
             z_h = m_k * u_k + beta_k
             h_vec[k] = z_h if z_h > 0.0 else 0.0
 
-        z_hat = [b2_i + sx_i + sum(map(_MUL, w2_i, h_vec)) for b2_i, sx_i, w2_i in zip(self.b2, s_x, self.W2)]
+        z_hat = [
+            b2_i + sx_i + sum(map(_MUL, w2_i, h_vec)) for b2_i, sx_i, w2_i in zip(self.b2, s_x, self.W2, strict=True)
+        ]
         shat, inv_hat = _norm_with_stats(z_hat)
         return {
             "shat": shat,
@@ -500,11 +500,7 @@ class VaultJEPA:
             )
             for tr in transitions
         ]
-        chains = (
-            self._build_two_hop_chains(transitions, proj_fn=_proj_cached)
-            if cfg.rollout_weight > 0.0
-            else []
-        )
+        chains = self._build_two_hop_chains(transitions, proj_fn=_proj_cached) if cfg.rollout_weight > 0.0 else []
 
         vel = self._zero_grad_accs(in_d, d, h_d, a_d)
         gamma = 0.7 / math.sqrt(float(d))

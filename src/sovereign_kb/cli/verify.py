@@ -10,7 +10,6 @@ import sqlite3
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any
 
 from .. import install_check
 from .config_db import get_db, resolve_hips_bin, resolve_vault_dir

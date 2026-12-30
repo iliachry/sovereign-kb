@@ -405,6 +405,7 @@ def test_jepa_hierarchical_soar_heal_and_code(tmp_path: Path) -> None:
 
 def test_jepa_dot_matvec_validation_and_fast_stdlib_parity() -> None:
     import pytest
+
     from sovereign_kb.jepa.model import _matvec
 
     assert dot([1.0, 2.0], [3.0, 4.0]) == 11.0

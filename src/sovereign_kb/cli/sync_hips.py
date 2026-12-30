@@ -483,7 +483,13 @@ def cmd_sync(args) -> None:
     hips_marker = hips_idx_dir / ".hips-sync-ok"
     db_file = vault_dir / ".kb" / "index.db"
     hips_up_to_date = False
-    if updated_count == 0 and expired_count == 0 and not removed_paths and not getattr(args, "force", False) and hips_marker.is_file():
+    if (
+        updated_count == 0
+        and expired_count == 0
+        and not removed_paths
+        and not getattr(args, "force", False)
+        and hips_marker.is_file()
+    ):
         with contextlib.suppress(OSError):
             hips_up_to_date = (
                 hips_marker.read_text(encoding="utf-8", errors="ignore").strip() == str(total_chunks)

@@ -36,7 +36,9 @@ def _make_minimal_vault(tmp_path: Path) -> Path:
     )
     (vault / "AGENTS.md").write_text("# AGENTS.md\nConcise rules.\n", encoding="utf-8")
     # Tier C deep domain dossier > 65 KB and > 1,200 lines must ALWAYS be allowed.
-    deep_body = "\n".join(f"- Detailed architectural evidence line {i}: verified subsystem behavior." for i in range(1250))
+    deep_body = "\n".join(
+        f"- Detailed architectural evidence line {i}: verified subsystem behavior." for i in range(1250)
+    )
     (vault / "03-life-domains" / "deep-dossier.md").write_text(
         f"---\ntitle: Deep Dossier\ntype: domain\nupdated: 2026-12-30\ntags: [domain]\n---\n\n{deep_body}\n",
         encoding="utf-8",
@@ -134,7 +136,9 @@ def test_gwi_agents_prompt_budget_veto_across_app_and_kb_profiles(tmp_path: Path
     rep_kb_bad = gwi.evaluate_kb_profile(vault)
     lenses_bad = gwi.evaluate_craft_lenses(vault, rep_kb_bad, strict_lenses=True)
     lenses_bad_map = {ln["id"]: ln for ln in lenses_bad.get("lenses", [])}
-    assert any("VETO [pv.agents_prompt_budget]" in f for f in lenses_bad_map["principal-verification"]["probe_findings"])
+    assert any(
+        "VETO [pv.agents_prompt_budget]" in f for f in lenses_bad_map["principal-verification"]["probe_findings"]
+    )
     assert any(b["id"] == "GWI-KB-S06" for b in rep_kb_bad["blockers"])
 
     app_dir = tmp_path / "sample_app"
@@ -144,7 +148,9 @@ def test_gwi_agents_prompt_budget_veto_across_app_and_kb_profiles(tmp_path: Path
     rep_app_bad = gwi.evaluate_app_profile(app_dir)
     app_lenses = gwi.evaluate_craft_lenses(app_dir, rep_app_bad, strict_lenses=True)
     app_lenses_map = {ln["id"]: ln for ln in app_lenses.get("lenses", [])}
-    assert any("VETO [pv.agents_prompt_budget]" in f for f in app_lenses_map["principal-verification"]["probe_findings"])
+    assert any(
+        "VETO [pv.agents_prompt_budget]" in f for f in app_lenses_map["principal-verification"]["probe_findings"]
+    )
 
 
 def test_is_rsi_ledger_fresh(tmp_path: Path) -> None:

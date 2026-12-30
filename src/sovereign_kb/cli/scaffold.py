@@ -377,6 +377,7 @@ def cmd_scaffold(args) -> None:
 3. **Hermetic Offline Execution & Zero Synthetic Data**: All simulations, tests, and walkthroughs must run deterministically offline using seeded fixtures (`PYTHONHASHSEED=42`) with zero fabricated numbers.
 4. **Deterministic Quality Gate**: Never declare a task complete until `./scripts/quality_gate.sh` exits `0`.
 5. **Centralized Credentials**: Never hardcode tokens or secrets. Source platform credentials from `~/.config/agents/secrets.env` (auto-loaded via `~/.zshenv`).
+6. **Prompt Context Budget (`GWI-MD-B01`)**: Keep `AGENTS.md` (and any `CLAUDE.md` / `GEMINI.md` / `.agents/rules/*.md`) strictly **`<= 23,000` bytes** (`0` truncated bytes); extract extended domain manuals into `docs/`.
 
 ### 3. Activated Sovereign Agent Skills (`kb skills --archetype {arch}`)
 | Skill ID | Local Entry Point (`SKILL.md` + `references/`) |
