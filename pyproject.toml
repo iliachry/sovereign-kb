@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "sovereign-kb"
-version = "1.5.5"
+version = "1.5.6"
 description = "Searchable, local-first Markdown memory and quality gate for developers and AI coding agents (Python 3.10+ stdlib, SQLite FTS5, [[wikilink]] graph, zero runtime dependencies)."
 readme = "README.md"
 license = { text = "MIT" }
@@ -65,6 +65,14 @@ evr = "sovereign_kb.evr:main_cli"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/sovereign_kb"]
+
+[tool.hatch.build.targets.sdist]
+only-include = [
+  "src/sovereign_kb",
+  "README.md",
+  "LICENSE",
+  "pyproject.toml",
+]
 
 [tool.gwi.barbell]
 # Antifragility barbell (`af.barbell_isolation`): the gate core must not import experimental engines.

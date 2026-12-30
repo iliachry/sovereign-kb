@@ -3,13 +3,14 @@
 **AI coding agents forget every decision the moment a chat ends, and your own notes end up scattered across tools. `skb` gives you both a searchable memory built from plain Markdown files you own.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![PyPI](https://img.shields.io/pypi/v/sovereign-kb.svg)](https://pypi.org/project/sovereign-kb/)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](pyproject.toml)
 [![Runtime Dependencies: 0](https://img.shields.io/badge/Runtime_Dependencies-0_(Pure_Stdlib)-success.svg)](pyproject.toml)
 
 ## Quick start
 
 ```bash
-uv tool install git+https://github.com/iliachry/sovereign-kb.git
+uv tool install sovereign-kb
 skb init ~/notes --no-embed --save-default
 skb capture "We chose SQLite FTS5 because the app must work offline."
 skb search "SQLite offline"   # prints the matching passage with its file path and line numbers
@@ -24,7 +25,7 @@ skb search "SQLite offline"   # prints the matching passage with its file path a
 - **Zero dependencies, fully offline**: Python 3.10+ standard library + SQLite FTS5. Delete `.kb/` and your Markdown stays untouched.
 - **Optional extras**: a repository quality gate (`gwi`) and signed `.evr` artifact capsules, part of the [Sovereign Organon](#sovereign-organon).
 
-![skb 60-Second Quickstart](docs/assets/quickstart.svg)
+![skb 60-Second Quickstart](https://raw.githubusercontent.com/iliachry/sovereign-kb/main/docs/assets/quickstart.svg)
 
 ---
 
@@ -45,8 +46,9 @@ skb search "SQLite offline"   # prints the matching passage with its file path a
 ### 1. Install via `uv` (or `pipx`)
 
 ```bash
-uv tool install git+https://github.com/iliachry/sovereign-kb.git
+uv tool install sovereign-kb
 ```
+(Or `pipx install sovereign-kb`, or from source via `uv tool install git+https://github.com/iliachry/sovereign-kb.git`.)
 
 Installing from a local checkout instead? `uv tool install ~/path/to/sovereign-kb` installs a *copy*, which keeps running the old code after you commit to the checkout. `skb` notices: once the checkout has commits the copy lacks, every `skb`, `gwi`, `organon` and `evr` run prints one stderr line, and `skb verify` fails Gate 0 until you run `uv tool upgrade sovereign-kb --reinstall` (or `skb upgrade` to fetch upstream commits and reinstall in one step). `skb --version` says which state you are in. `uv tool install --editable ~/path/to/sovereign-kb` runs the checkout itself and cannot fall behind.
 
@@ -126,7 +128,7 @@ skb dashboard
 skb dashboard --export
 ```
 
-![Sovereign-KB Interactive Knowledge Graph Dashboard](docs/assets/dashboard.png)
+![Sovereign-KB Interactive Knowledge Graph Dashboard](https://raw.githubusercontent.com/iliachry/sovereign-kb/main/docs/assets/dashboard.png)
 
 ---
 
@@ -229,4 +231,4 @@ Also included in every full starter vault (`src/sovereign_kb/starter_vault/02-op
 
 ## 📄 License
 
-MIT © [Ilias Chrysovergis](https://iliachry.gr) ([Goldwood Technologies](https://goldwood.tech) · [Metatopia](https://metatopia.gr))
+MIT © [Ilias Chrysovergis](https://iliachry.com) ([Goldwood Technologies](https://goldwood.tech) · [Metatopia](https://metatopia.gr))
