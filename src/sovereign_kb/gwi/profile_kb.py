@@ -163,6 +163,7 @@ def evaluate_kb_profile(
         list_vault_md_files,
         parse_frontmatter,
     )
+    from sovereign_kb.cli.verify import check_markdown_context_budgets
     from sovereign_kb.rsi import verify_ledger_chain
 
     root = (target_dir if target_dir.is_dir() else target_dir.parent).resolve()
@@ -481,6 +482,7 @@ def evaluate_kb_profile(
         else 0.0
     )
     r_vec = 1.0 if allow_lexical else (db_vec_count / max(1, db_eligible_vecs) if db_eligible_vecs > 0 else 0.0)
+    context_budget_issues = check_markdown_context_budgets(root, is_kb_vault=True)
     s_index = (
         5.5
         + 2.2 * r_doc_sync
@@ -489,7 +491,18 @@ def evaluate_kb_profile(
         + (0.3 if fts_ok else 0.0)
         - 3.5 * len(conflict_marker_files)
         - 3.0 * len(bloat_files)
+        - 3.0 * len(context_budget_issues)
     )
+    if context_budget_issues:
+        s_index = min(s_index, 6.4)
+        blockers.append(
+            {
+                "id": "GWI-KB-S06",
+                "severity": "P0",
+                "dimension": "S_index (Prompt & Single-Read Context Budget — Gate 5)",
+                "message": "; ".join(f"{v['file']}: {v['issue']}" for v in context_budget_issues[:3]),
+            }
+        )
     if conflict_marker_files:
         s_index = min(s_index, 6.2)
         blockers.append(
@@ -848,6 +861,7 @@ def evaluate_kb_profile(
         len(yaml_error_files) == 0
         and len(conflict_marker_files) == 0
         and len(bloat_files) == 0
+        and len(context_budget_issues) == 0
         and len(broken_links) == 0
         and len(secret_leak_files) == 0
         and rsi_chain_ok

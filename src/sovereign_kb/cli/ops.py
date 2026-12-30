@@ -97,11 +97,22 @@ def cmd_git_sync(args) -> None:
                 and not getattr(args, "no_rsi", False)
                 and ((vault_dir / ".kb" / "rsi-ledger.jsonl").is_file() or (vault_dir / "04-episodic").is_dir())
             ):
+                from sovereign_kb.rsi import is_rsi_ledger_fresh
+
+                rsi_subcmd = (
+                    "consolidate"
+                    if (
+                        not getattr(args, "force_rsi", False)
+                        and "PYTEST_CURRENT_TEST" not in os.environ
+                        and is_rsi_ledger_fresh(vault_dir, max_age_s=900.0)
+                    )
+                    else "cycle"
+                )
                 cmd_rsi(
                     argparse.Namespace(
                         vault=str(vault_dir),
                         cmd="rsi",
-                        rsi_cmd="cycle",
+                        rsi_cmd=rsi_subcmd,
                         json=False,
                         use_llm=False,
                         verify_rust=False,

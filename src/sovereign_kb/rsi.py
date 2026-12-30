@@ -1054,6 +1054,14 @@ def heal_and_consolidate_vault(
             index_path.read_text(encoding="utf-8", errors="replace") if index_path.exists() else None
         )
 
+    def _cur_text(path: Path) -> str:
+        if path in snapshots.written and snapshots.written[path] is not None:
+            return str(snapshots.written[path])
+        cached = snapshots.get(path)
+        if cached is not None:
+            return str(cached)
+        return path.read_text(encoding="utf-8", errors="replace")
+
     today = datetime.date.today().isoformat()
     healed_frontmatter: list[str] = []
     healed_orphans: list[str] = []
@@ -1064,7 +1072,7 @@ def heal_and_consolidate_vault(
         rel = str(p.relative_to(vault_dir))
         if rel in ("AGENTS.md", "README.md"):
             continue
-        text = p.read_text(encoding="utf-8", errors="replace")
+        text = _cur_text(p)
         meta = parse_fm_fn(text)
         missing = [k for k in ("title", "type", "updated", "tags") if not meta.get(k)]
         has_broken_now_link = (not has_now_note) and ("[[01-now/now]]" in text)
@@ -1155,7 +1163,7 @@ def heal_and_consolidate_vault(
 
     for ep_file in episodic_files:
         rel_no_ext = str(ep_file.relative_to(vault_dir).with_suffix(""))
-        ep_text = ep_file.read_text(encoding="utf-8", errors="replace")
+        ep_text = _cur_text(ep_file)
         ep_meta = parse_fm_fn(ep_text)
         ep_date = str(ep_meta.get("updated") or ep_file.stem[:10])
         body_bullets = _strip_frontmatter_and_extract_bullets(ep_text)
@@ -1271,7 +1279,7 @@ def heal_and_consolidate_vault(
     links_to_index = False
     for p in md_files:
         rel = str(p.relative_to(vault_dir))
-        txt = p.read_text(encoding="utf-8", errors="replace")
+        txt = _cur_text(p)
         for target in extract_links_fn(txt, stem_lookup):
             if target == "INDEX.md":
                 links_to_index = True
@@ -1298,14 +1306,14 @@ def heal_and_consolidate_vault(
         inbound_counts["INDEX.md"] = 1 if links_to_index else 0
 
     if index_path.is_file():
-        idx_text = index_path.read_text(encoding="utf-8", errors="replace")
+        idx_text = _cur_text(index_path)
         idx_modified = False
         for rel, count in sorted(inbound_counts.items()):
             if rel in ("INDEX.md", "AGENTS.md", "README.md") or count > 0:
                 continue
             rel_no_ext = rel.removesuffix(".md")
             if f"[[{rel_no_ext}]]" not in idx_text and f"[[{rel}]]" not in idx_text:
-                note_meta = parse_fm_fn((vault_dir / rel).read_text(encoding="utf-8", errors="replace"))
+                note_meta = parse_fm_fn(_cur_text(vault_dir / rel))
                 note_title = note_meta.get("title") or rel_no_ext
                 idx_text = idx_text.rstrip() + f"\n- [[{rel_no_ext}]] — {note_title}\n"
                 healed_orphans.append(rel)
@@ -1370,6 +1378,38 @@ def read_rsi_ledger(vault_dir: Path) -> list[dict[str, Any]]:
             except Exception:
                 continue
     return out
+
+
+def is_rsi_ledger_fresh(
+    vault_dir: Path,
+    max_age_s: float = 900.0,
+    now_ts: float | None = None,
+) -> bool:
+    """Return True iff `.kb/rsi-ledger.jsonl` has a valid timestamp within `max_age_s` seconds."""
+    lp = ledger_path(vault_dir)
+    if not lp.is_file():
+        return False
+    try:
+        lines = [ln.strip() for ln in lp.read_text(encoding="utf-8", errors="replace").splitlines() if ln.strip()]
+    except OSError:
+        return False
+    if not lines:
+        return False
+    try:
+        last_obj = json.loads(lines[-1])
+        ts_raw = str(last_obj.get("timestamp") or "").strip()
+        if not ts_raw:
+            return False
+        dt = datetime.datetime.fromisoformat(ts_raw)
+    except Exception:
+        return False
+    if dt.tzinfo is None:
+        now_dt = datetime.datetime.fromtimestamp(now_ts) if now_ts is not None else datetime.datetime.now()
+        age = (now_dt - dt).total_seconds()
+    else:
+        now_epoch = now_ts if now_ts is not None else datetime.datetime.now(datetime.timezone.utc).timestamp()
+        age = now_epoch - dt.timestamp()
+    return 0.0 <= age < max_age_s
 
 
 def verify_ledger_chain(vault_dir: Path) -> tuple[bool, int]:

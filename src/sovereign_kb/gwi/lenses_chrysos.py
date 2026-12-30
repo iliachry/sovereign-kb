@@ -514,6 +514,35 @@ def _lens_principal_verification(ctx: SimpleNamespace) -> None:
             }
         )
 
+    from sovereign_kb.cli.verify import MAX_AGENT_RULE_BYTES, check_markdown_context_budgets
+
+    prompt_budget_issues = check_markdown_context_budgets(root, is_kb_vault=False)
+    if prompt_budget_issues:
+        score = min(score, 6.6)
+        veto_triggered = True
+        summary = "; ".join(f"{v['file']} ({v['issue']})" for v in prompt_budget_issues[:3])
+        probe_findings.append(f"VETO [pv.agents_prompt_budget]: {summary}")
+        probe_measurements.append(
+            {
+                "id": "pv.agents_prompt_budget",
+                "value": [v["file"] for v in prompt_budget_issues],
+                "target": f"<= {MAX_AGENT_RULE_BYTES} bytes per always-injected rule file",
+                "status": "VETO",
+            }
+        )
+    else:
+        probe_findings.append(
+            f"PASS [pv.agents_prompt_budget]: Always-injected agent rule files within <= {MAX_AGENT_RULE_BYTES:,} B prompt ceiling"
+        )
+        probe_measurements.append(
+            {
+                "id": "pv.agents_prompt_budget",
+                "value": "ok",
+                "target": f"<= {MAX_AGENT_RULE_BYTES} bytes per always-injected rule file",
+                "status": "PASS",
+            }
+        )
+
     if report.get("profile") == "kb":
         kb_chrysos_blockers = [
             b

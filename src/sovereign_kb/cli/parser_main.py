@@ -281,6 +281,11 @@ def build_parser(show_all_aliases: bool = False) -> argparse.ArgumentParser:
     )
     p_gsync.add_argument("-m", "--message", help="Custom commit message")
     p_gsync.add_argument("--no-rsi", action="store_true", help="Skip automatic RSI cycle before committing")
+    p_gsync.add_argument(
+        "--force-rsi",
+        action="store_true",
+        help="Force full 17-candidate RSI policy tuning even within 15m cooldown",
+    )
 
     if show_all_aliases:
         sub.add_parser("pull", help="Git pull & re-index vault")
@@ -293,6 +298,11 @@ def build_parser(show_all_aliases: bool = False) -> argparse.ArgumentParser:
     )
     p_push.add_argument("-m", "--message", help="Custom commit message")
     p_push.add_argument("--no-rsi", action="store_true", help="Skip automatic RSI cycle before committing")
+    p_push.add_argument(
+        "--force-rsi",
+        action="store_true",
+        help="Force full 17-candidate RSI policy tuning even within 15m cooldown",
+    )
 
     sub.add_parser("me", help="Print Tier-0 identity & current focus")
     p_resume = sub.add_parser(

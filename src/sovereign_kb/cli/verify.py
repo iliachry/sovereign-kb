@@ -10,6 +10,7 @@ import sqlite3
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 from .. import install_check
 from .config_db import get_db, resolve_hips_bin, resolve_vault_dir
@@ -25,6 +26,83 @@ from .markdown_embed import (
 )
 from .retrieval_notes import call_llm
 from .sync_hips import _is_index_stale, _verify_fts_index, cmd_sync
+
+MAX_AGENT_RULE_BYTES = 23_000
+MAX_SINGLE_READ_MD_BYTES = 45_000
+MAX_SINGLE_READ_MD_LINES = 780
+AGENT_RULE_FILENAMES = ("AGENTS.md", "CLAUDE.md", "GEMINI.md")
+AGENT_RULE_DIRS = (".gemini/rules", ".agents/rules", ".cursor/rules")
+TIER0_SINGLE_READ_NOTES = (
+    "INDEX.md",
+    "00-identity/README-me.md",
+    "00-identity/cognitive-and-working-style.md",
+    "01-now/now.md",
+)
+
+
+def check_markdown_context_budgets(root: Path, is_kb_vault: bool = False) -> list[dict[str, str]]:
+    """Enforce Tier A (<= 23,000 B always-injected rules) and Tier B (<= 45,000 B / 780 L single-read entrypoints)."""
+    violations: list[dict[str, str]] = []
+    seen_resolved: set[Path] = set()
+    candidates: list[Path] = [root / fname for fname in AGENT_RULE_FILENAMES]
+    for rdir in AGENT_RULE_DIRS:
+        rule_dir = root / rdir
+        if rule_dir.is_dir():
+            candidates.extend(sorted(rule_dir.glob("*.md")))
+
+    for p in candidates:
+        if not p.is_file():
+            continue
+        try:
+            resolved = p.resolve()
+        except OSError:
+            resolved = p
+        if resolved in seen_resolved:
+            continue
+        seen_resolved.add(resolved)
+        try:
+            raw = p.read_bytes()
+        except OSError:
+            continue
+        if len(raw) > MAX_AGENT_RULE_BYTES:
+            try:
+                rel = str(p.relative_to(root))
+            except ValueError:
+                rel = p.name
+            violations.append(
+                {
+                    "gate": "Gate 5 (Prompt Context Budget)",
+                    "file": rel,
+                    "issue": (
+                        f"Always-injected agent rule file is {len(raw):,} bytes "
+                        f"(> {MAX_AGENT_RULE_BYTES:,} B ceiling; truncated by harness at ~23.8 KB)"
+                    ),
+                }
+            )
+
+    if is_kb_vault:
+        for rel in TIER0_SINGLE_READ_NOTES:
+            p = root / rel
+            if not p.is_file():
+                continue
+            try:
+                raw = p.read_bytes()
+            except OSError:
+                continue
+            sz = len(raw)
+            ln = len(raw.decode("utf-8", errors="replace").splitlines())
+            if sz > MAX_SINGLE_READ_MD_BYTES or ln > MAX_SINGLE_READ_MD_LINES:
+                violations.append(
+                    {
+                        "gate": "Gate 5 (Single-Read Entrypoint Budget)",
+                        "file": rel,
+                        "issue": (
+                            f"Single-read entrypoint is {sz:,} bytes / {ln} lines "
+                            f"(> {MAX_SINGLE_READ_MD_BYTES:,} B or {MAX_SINGLE_READ_MD_LINES} lines read_file window)"
+                        ),
+                    }
+                )
+    return violations
 
 
 def cmd_verify(args, no_auto_sync: bool = False) -> None:
@@ -261,6 +339,8 @@ def cmd_verify(args, no_auto_sync: bool = False) -> None:
                     }
                 )
 
+    violations.extend(check_markdown_context_budgets(vault_dir, is_kb_vault=True))
+
     op_cli = Path.home() / ".local" / "bin" / "openproject-query"
     episodic_dir = vault_dir / "04-episodic"
     if op_cli.is_file() and episodic_dir.is_dir() and vault_dir.name == "me-kb":
@@ -296,6 +376,7 @@ def cmd_verify(args, no_auto_sync: bool = False) -> None:
     # Gate 6: Agent Skills & Zero-Auth Plugins Frontmatter Integrity
     from sovereign_kb.gwi import validate_skill_frontmatter
 
+    plugins_root = Path.home() / ".gemini" / "config" / "plugins"
     all_skills_to_check: list[Path] = sorted(
         p
         for p in vault_dir.rglob("SKILL.md")
@@ -303,7 +384,6 @@ def cmd_verify(args, no_auto_sync: bool = False) -> None:
     )
     if vault_dir.name == "me-kb":
         skills_root = Path.home() / ".gemini" / "config" / "skills"
-        plugins_root = Path.home() / ".gemini" / "config" / "plugins"
         if skills_root.exists():
             for sdir in sorted(skills_root.iterdir()):
                 smd = sdir / "SKILL.md"
@@ -319,12 +399,12 @@ def cmd_verify(args, no_auto_sync: bool = False) -> None:
                             all_skills_to_check.append(smd)
 
     for smd in all_skills_to_check:
+        try:
+            rel_f = str(smd.relative_to(Path.home()))
+        except ValueError:
+            rel_f = str(smd)
         ok, err = validate_skill_frontmatter(smd)
         if not ok:
-            try:
-                rel_f = str(smd.relative_to(Path.home()))
-            except ValueError:
-                rel_f = str(smd)
             violations.append(
                 {
                     "gate": "Gate 6 (Agent Skills)",
@@ -332,6 +412,42 @@ def cmd_verify(args, no_auto_sync: bool = False) -> None:
                     "issue": err,
                 }
             )
+            continue
+        try:
+            raw = smd.read_bytes()
+        except OSError:
+            continue
+        sz = len(raw)
+        ln = len(raw.decode("utf-8", errors="replace").splitlines())
+        if sz > MAX_SINGLE_READ_MD_BYTES or ln > MAX_SINGLE_READ_MD_LINES:
+            is_plugin_skill = False
+            if plugins_root.exists():
+                try:
+                    is_plugin_skill = smd.resolve().is_relative_to(plugins_root.resolve())
+                except (OSError, ValueError):
+                    is_plugin_skill = False
+            if is_plugin_skill:
+                warnings.append(
+                    {
+                        "gate": "Gate 6 (Plugin Skill Size Advisory)",
+                        "file": rel_f,
+                        "issue": (
+                            f"Third-party plugin SKILL.md is {sz:,} bytes / {ln} lines "
+                            f"(> {MAX_SINGLE_READ_MD_BYTES:,} B or {MAX_SINGLE_READ_MD_LINES} lines single-read window)"
+                        ),
+                    }
+                )
+            else:
+                violations.append(
+                    {
+                        "gate": "Gate 6 (Skill Single-Read Budget)",
+                        "file": rel_f,
+                        "issue": (
+                            f"SKILL.md is {sz:,} bytes / {ln} lines "
+                            f"(> {MAX_SINGLE_READ_MD_BYTES:,} B or {MAX_SINGLE_READ_MD_LINES} lines single-read window)"
+                        ),
+                    }
+                )
 
     report = {
         "status": "PASS" if not violations else "FAIL",
